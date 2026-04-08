@@ -1,0 +1,407 @@
+---
+title: 'API tokens API'
+description: 'Manage Unleash API tokens — list, create, update expiry, and delete tokens for Admin, Backend/Client, and Frontend use cases.'
+---
+
+API tokens authenticate requests to Unleash. There are three token types, each suited for a different use case. This page documents the Admin API for managing those tokens.
+
+## Token types
+
+| Type | Used by | Scope |
+|---|---|---|
+| `admin` | Administrative scripts and CI pipelines | All projects and environments |
+| `backend` (formerly `client`) | Server-side SDKs | One or more specific environments |
+| `frontend` | Client-side SDKs (browser, mobile) | One or more specific environments |
+
+<Warning>
+  Admin tokens have access to every project and environment. Treat them like root credentials. Prefer `backend` or `frontend` tokens scoped to the minimum necessary projects and environment.
+</Warning>
+
+## Token format
+
+Client and frontend tokens follow a structured format:
+
+```
+project:environment.randomsecret
+```
+
+For tokens that span multiple projects, the project segment uses the wildcard `*`:
+
+```
+*:environment.randomsecret
+```
+
+Admin tokens use `*` for both project and environment segments.
+
+---
+
+## List all tokens
+
+Returns all API tokens visible to the requesting user. Admin tokens see all tokens. Users with `READ_CLIENT_API_TOKEN` or `READ_FRONTEND_API_TOKEN` permissions see only tokens of the corresponding type.
+
+```
+GET /api/admin/api-tokens
+```
+
+**Authentication required:** Yes — requires `ADMIN`, `READ_CLIENT_API_TOKEN`, or `READ_FRONTEND_API_TOKEN`.
+
+### Response fields
+
+<ResponseField name="tokens" type="object[]" required>
+  <Expandable title="token properties">
+    <ResponseField name="secret" type="string" required>
+      The token string used for authentication. This is the value you pass in the `Authorization` header.
+    </ResponseField>
+    <ResponseField name="tokenName" type="string" required>
+      A human-readable name for the token.
+    </ResponseField>
+    <ResponseField name="type" type="string" required>
+      Token type: `admin`, `client`, `backend`, or `frontend`.
+    </ResponseField>
+    <ResponseField name="projects" type="string[]" required>
+      The list of projects this token has access to. `["*"]` means access to all projects.
+    </ResponseField>
+    <ResponseField name="environment" type="string">
+      The environment this token has access to. `*` for admin tokens.
+    </ResponseField>
+    <ResponseField name="expiresAt" type="string">
+      ISO 8601 expiry timestamp, or `null` if the token does not expire.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO 8601 timestamp of when the token was created.
+    </ResponseField>
+    <ResponseField name="seenAt" type="string">
+      ISO 8601 timestamp of when the token was last used to authenticate. `null` if it has never been used.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/api-tokens \
+  -H "Authorization: <token>"
+```
+
+```json Response
+{
+  "tokens": [
+    {
+      "secret": "*:*.some-admin-secret",
+      "tokenName": "ci-pipeline-admin",
+      "type": "admin",
+      "projects": ["*"],
+      "environment": "*",
+      "expiresAt": null,
+      "createdAt": "2023-04-19T08:15:14.000Z",
+      "seenAt": "2023-04-20T09:00:00.000Z"
+    },
+    {
+      "secret": "myproject:development.some-client-secret",
+      "tokenName": "backend-dev",
+      "type": "backend",
+      "projects": ["myproject"],
+      "environment": "development",
+      "expiresAt": "2024-01-01T00:00:00.000Z",
+      "createdAt": "2023-04-19T08:15:14.000Z",
+      "seenAt": null
+    }
+  ]
+}
+```
+
+---
+
+## Get tokens by name
+
+Returns all tokens with the given name. Token names are not unique, so this endpoint always returns a list.
+
+```
+GET /api/admin/api-tokens/:name
+```
+
+**Authentication required:** Yes — requires `ADMIN`, `READ_CLIENT_API_TOKEN`, or `READ_FRONTEND_API_TOKEN`.
+
+### Path parameters
+
+<ParamField path="name" type="string" required>
+  The token name to look up. Returns an empty list if no tokens match.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/api-tokens/backend-dev \
+  -H "Authorization: <token>"
+```
+
+---
+
+## Create token
+
+Creates a new API token. The required permission depends on the token type being created:
+
+- `admin` type — requires `ADMIN` permission
+- `backend` / `client` type — requires `CREATE_CLIENT_API_TOKEN`
+- `frontend` type — requires `CREATE_FRONTEND_API_TOKEN`
+
+```
+POST /api/admin/api-tokens
+```
+
+**Authentication required:** Yes — see permission details above.
+
+### Request body
+
+<ParamField body="tokenName" type="string" required>
+  A name for this token. Does not need to be unique.
+</ParamField>
+
+<ParamField body="type" type="string" required>
+  The token type. One of `backend` (recommended), `client` (deprecated alias for `backend`), `frontend`, or `admin`. Case-insensitive.
+</ParamField>
+
+<ParamField body="environment" type="string">
+  The environment the token should have access to. Required for `backend` and `frontend` tokens. Defaults to `default`. Must not be `*` for `backend` or `frontend` tokens.
+</ParamField>
+
+<ParamField body="project" type="string">
+  A single project the token should have access to. Mutually exclusive with `projects`. Defaults to `*` (all projects).
+</ParamField>
+
+<ParamField body="projects" type="string[]">
+  A list of projects the token should have access to. Mutually exclusive with `project`.
+</ParamField>
+
+<ParamField body="expiresAt" type="string">
+  ISO 8601 expiry timestamp. If omitted, the token never expires.
+</ParamField>
+
+<Note>
+  `project` and `projects` are mutually exclusive. Provide one or the other, not both. To grant access to all projects, omit both fields or pass `"project": "*"`.
+</Note>
+
+<Warning>
+  Admin tokens cannot be scoped to a single project or environment. Providing `project` or `environment` values other than `*` with `type: "admin"` will return a `400 Bad Request`.
+</Warning>
+
+### Response fields
+
+<ResponseField name="secret" type="string" required>
+  The raw token value. **Store this securely — it is only returned once at creation.**
+</ResponseField>
+
+<ResponseField name="tokenName" type="string" required>
+  The name assigned to the token.
+</ResponseField>
+
+<ResponseField name="type" type="string" required>
+  The token type.
+</ResponseField>
+
+<ResponseField name="projects" type="string[]" required>
+  The projects this token can access.
+</ResponseField>
+
+<ResponseField name="environment" type="string">
+  The environment this token can access.
+</ResponseField>
+
+<ResponseField name="expiresAt" type="string">
+  Expiry timestamp, or `null`.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string" required>
+  ISO 8601 creation timestamp.
+</ResponseField>
+
+### Examples
+
+**Create a backend token scoped to a single project and environment:**
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/api-tokens \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tokenName": "backend-production",
+    "type": "backend",
+    "environment": "production",
+    "project": "my-project",
+    "expiresAt": "2025-01-01T00:00:00.000Z"
+  }'
+```
+
+**Create a frontend token for multiple projects:**
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/api-tokens \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tokenName": "frontend-staging",
+    "type": "frontend",
+    "environment": "staging",
+    "projects": ["project-a", "project-b"]
+  }'
+```
+
+**Create an admin token with no expiry:**
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/api-tokens \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tokenName": "ci-admin",
+    "type": "admin"
+  }'
+```
+
+```json Response (201)
+{
+  "secret": "*:*.xyzrandomstring",
+  "tokenName": "ci-admin",
+  "type": "admin",
+  "projects": ["*"],
+  "environment": "*",
+  "expiresAt": null,
+  "createdAt": "2023-04-19T08:15:14.000Z",
+  "seenAt": null
+}
+```
+
+---
+
+## Update token expiry
+
+Updates the expiry date of an existing token. If the token does not exist, the endpoint returns `200 OK` but takes no action.
+
+```
+PUT /api/admin/api-tokens/:secret
+```
+
+The `:secret` path parameter is the token's full `secret` value, not its name.
+
+**Authentication required:** Yes — requires `ADMIN`, `UPDATE_CLIENT_API_TOKEN`, or `UPDATE_FRONTEND_API_TOKEN` depending on the token type.
+
+### Path parameters
+
+<ParamField path="secret" type="string" required>
+  The full secret value of the token to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="expiresAt" type="string" required>
+  The new expiry date as an ISO 8601 timestamp.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X PUT \
+  "https://your-unleash.example.com/api/admin/api-tokens/myproject%3Adevelopment.somesecret" \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "expiresAt": "2025-06-01T00:00:00.000Z"
+  }'
+```
+
+<Note>
+  URL-encode the secret value when using it as a path parameter. The `:` and `.` characters in token secrets must be percent-encoded in the URL.
+</Note>
+
+Returns `200 OK` with an empty body on success.
+
+---
+
+## Delete token
+
+Deletes an existing token. If the token does not exist, the endpoint returns `200 OK` but takes no action.
+
+```
+DELETE /api/admin/api-tokens/:secret
+```
+
+The `:secret` path parameter is the token's full `secret` value, not its name.
+
+**Authentication required:** Yes — requires `ADMIN`, `DELETE_CLIENT_API_TOKEN`, or `DELETE_FRONTEND_API_TOKEN` depending on the token type.
+
+<Warning>
+  Token deletion is immediate and permanent. Any SDK or service using the deleted token will start receiving `401 Unauthorized` responses.
+</Warning>
+
+### Path parameters
+
+<ParamField path="secret" type="string" required>
+  The full secret value of the token to delete.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X DELETE \
+  "https://your-unleash.example.com/api/admin/api-tokens/myproject%3Adevelopment.somesecret" \
+  -H "Authorization: <token>"
+```
+
+Returns `200 OK` with an empty body on success.
+
+---
+
+## Scoping tokens to projects and environments
+
+Backend and frontend tokens can be restricted to specific projects and environments.
+
+**All projects, specific environment:**
+
+```json
+{
+  "tokenName": "all-projects-staging",
+  "type": "backend",
+  "environment": "staging"
+}
+```
+
+**Specific project, specific environment:**
+
+```json
+{
+  "tokenName": "my-app-production",
+  "type": "backend",
+  "environment": "production",
+  "project": "my-app"
+}
+```
+
+**Multiple projects, specific environment:**
+
+```json
+{
+  "tokenName": "shared-dev",
+  "type": "frontend",
+  "environment": "development",
+  "projects": ["app-a", "app-b", "app-c"]
+}
+```
+
+<Tip>
+  Use the most restrictive scope possible for each token. A backend SDK serving `my-app` in `production` only needs access to `my-app` and `production` — not all projects or all environments.
+</Tip>
+
+---
+
+## API token schema reference
+
+| Field | Type | Description |
+|---|---|---|
+| `secret` | string | The raw token value used in the `Authorization` header |
+| `tokenName` | string | Human-readable name for the token |
+| `type` | string | Token type: `admin`, `client`, `backend`, or `frontend` |
+| `projects` | string[] | Projects the token can access. `["*"]` means all projects |
+| `environment` | string | Environment the token can access. `*` for admin tokens |
+| `expiresAt` | string (date-time) \| null | Expiry timestamp, or `null` for non-expiring tokens |
+| `createdAt` | string (date-time) | When the token was created |
+| `seenAt` | string (date-time) \| null | When the token was last used for authentication |

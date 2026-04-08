@@ -1,0 +1,350 @@
+---
+title: 'Environments API'
+description: 'Manage Unleash environments — list, retrieve, toggle, and sort environments, and enable or disable them for specific projects.'
+---
+
+Environments let you maintain separate flag configurations for different stages of your deployment pipeline (development, staging, production). Each environment has its own enabled/disabled state per flag and per project.
+
+## List all environments
+
+Returns all environments in the Unleash instance.
+
+```
+GET /api/admin/environments
+```
+
+**Authentication required:** Yes
+
+### Response fields
+
+<ResponseField name="version" type="integer" required>
+  Schema version. Currently `1`.
+</ResponseField>
+
+<ResponseField name="environments" type="object[]" required>
+  <Expandable title="environment properties">
+    <ResponseField name="name" type="string" required>
+      The unique name of the environment. Example: `development`.
+    </ResponseField>
+    <ResponseField name="type" type="string" required>
+      The [environment type](/concepts/environments#environment-types). Common values: `development`, `test`, `staging`, `production`.
+    </ResponseField>
+    <ResponseField name="enabled" type="boolean" required>
+      `true` if this environment is globally enabled. Disabled environments cannot be enabled for any project.
+    </ResponseField>
+    <ResponseField name="protected" type="boolean" required>
+      `true` if this environment is protected. Protected environments cannot be deleted.
+    </ResponseField>
+    <ResponseField name="sortOrder" type="integer" required>
+      The display order of this environment. Lower values appear higher in lists.
+    </ResponseField>
+    <ResponseField name="projectCount" type="integer">
+      The number of projects that have this environment enabled.
+    </ResponseField>
+    <ResponseField name="apiTokenCount" type="integer">
+      The number of API tokens scoped to this environment.
+    </ResponseField>
+    <ResponseField name="enabledToggleCount" type="integer">
+      The number of feature flags enabled in this environment.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/environments \
+  -H "Authorization: <token>"
+```
+
+```json Response
+{
+  "version": 1,
+  "environments": [
+    {
+      "name": "default",
+      "type": "production",
+      "enabled": true,
+      "protected": true,
+      "sortOrder": 1,
+      "projectCount": 5,
+      "apiTokenCount": 3,
+      "enabledToggleCount": 12
+    },
+    {
+      "name": "development",
+      "type": "development",
+      "enabled": true,
+      "protected": false,
+      "sortOrder": 2,
+      "projectCount": 5,
+      "apiTokenCount": 1,
+      "enabledToggleCount": 20
+    }
+  ]
+}
+```
+
+---
+
+## Get environment
+
+Returns a single environment by name.
+
+```
+GET /api/admin/environments/:name
+```
+
+**Authentication required:** Yes
+
+### Path parameters
+
+<ParamField path="name" type="string" required>
+  The name of the environment. Example: `production`.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="name" type="string" required>
+  The name of the environment.
+</ResponseField>
+
+<ResponseField name="type" type="string" required>
+  The environment type: `development`, `test`, `staging`, or `production`.
+</ResponseField>
+
+<ResponseField name="enabled" type="boolean" required>
+  Whether the environment is globally enabled.
+</ResponseField>
+
+<ResponseField name="protected" type="boolean" required>
+  Whether the environment is protected from deletion.
+</ResponseField>
+
+<ResponseField name="sortOrder" type="integer" required>
+  Display order. Lower values appear first.
+</ResponseField>
+
+<ResponseField name="projectCount" type="integer">
+  Number of projects using this environment.
+</ResponseField>
+
+<ResponseField name="apiTokenCount" type="integer">
+  Number of API tokens scoped to this environment.
+</ResponseField>
+
+<ResponseField name="enabledToggleCount" type="integer">
+  Number of feature flags enabled in this environment.
+</ResponseField>
+
+<ResponseField name="requiredApprovals" type="integer">
+  Experimental. Number of approvals required before a change request can be applied in this environment.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/environments/production \
+  -H "Authorization: <token>"
+```
+
+```json Response
+{
+  "name": "production",
+  "type": "production",
+  "enabled": true,
+  "protected": true,
+  "sortOrder": 1,
+  "projectCount": 5,
+  "apiTokenCount": 3,
+  "enabledToggleCount": 12
+}
+```
+
+---
+
+## Get environments for a project
+
+Returns the environments that are available to a specific project.
+
+```
+GET /api/admin/environments/project/:projectId
+```
+
+**Authentication required:** Yes
+
+### Path parameters
+
+<ParamField path="projectId" type="string" required>
+  The unique identifier of the project. Example: `default`.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/environments/project/default \
+  -H "Authorization: <token>"
+```
+
+```json Response
+{
+  "version": 1,
+  "environments": [
+    {
+      "name": "development",
+      "type": "development",
+      "enabled": true,
+      "protected": false,
+      "sortOrder": 2
+    },
+    {
+      "name": "production",
+      "type": "production",
+      "enabled": true,
+      "protected": true,
+      "sortOrder": 1
+    }
+  ]
+}
+```
+
+---
+
+## Update sort order
+
+Updates the sort order for multiple environments at once. Environments not specified in the request are unaffected.
+
+```
+PUT /api/admin/environments/sort-order
+```
+
+**Authentication required:** Yes — requires the `ADMIN` permission.
+
+### Request body
+
+The request body is an object where each key is an environment name and each value is the desired sort order integer.
+
+```json
+{
+  "production": 1,
+  "staging": 2,
+  "development": 3
+}
+```
+
+### Example
+
+```bash cURL
+curl -X PUT https://your-unleash.example.com/api/admin/environments/sort-order \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "production": 1,
+    "staging": 2,
+    "development": 3
+  }'
+```
+
+Returns `200 OK` with an empty body on success.
+
+---
+
+## Enable environment globally
+
+Makes an environment available for projects to use. An environment must be globally enabled before any project can use it.
+
+```
+POST /api/admin/environments/:name/on
+```
+
+**Authentication required:** Yes — requires the `ADMIN` permission.
+
+### Path parameters
+
+<ParamField path="name" type="string" required>
+  The name of the environment to enable.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/environments/staging/on \
+  -H "Authorization: <token>"
+```
+
+Returns `204 No Content` on success.
+
+---
+
+## Disable environment globally
+
+Removes an environment from the list of available environments for projects. Projects currently using this environment are not affected, but no new projects can enable it.
+
+```
+POST /api/admin/environments/:name/off
+```
+
+**Authentication required:** Yes — requires the `ADMIN` permission.
+
+<Warning>
+  Disabling an environment globally does not remove it from projects that already have it enabled. However, disabling prevents SDK clients from receiving flag configurations for that environment.
+</Warning>
+
+### Path parameters
+
+<ParamField path="name" type="string" required>
+  The name of the environment to disable.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/environments/staging/off \
+  -H "Authorization: <token>"
+```
+
+Returns `204 No Content` on success.
+
+---
+
+## Add environment to a project
+
+To add an environment to a specific project, use the Projects API:
+
+```
+POST /api/admin/projects/:projectId/environments
+```
+
+See [Add environment to project](/api/projects#add-environment-to-project) for full details.
+
+---
+
+## Remove environment from a project
+
+To remove an environment from a specific project, use the Projects API:
+
+```
+DELETE /api/admin/projects/:projectId/environments/:environment
+```
+
+See [Remove environment from project](/api/projects#remove-environment-from-project) for full details.
+
+---
+
+## Environment schema reference
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | Yes | Unique environment name |
+| `type` | string | Yes | Environment type: `development`, `test`, `staging`, `production` |
+| `enabled` | boolean | Yes | Whether the environment is globally enabled |
+| `protected` | boolean | Yes | Whether the environment can be deleted |
+| `sortOrder` | integer | Yes | Display order (lower = higher in list) |
+| `projectCount` | integer \| null | No | Number of projects using this environment |
+| `apiTokenCount` | integer \| null | No | Number of API tokens scoped to this environment |
+| `enabledToggleCount` | integer \| null | No | Number of enabled flags in this environment |
+| `requiredApprovals` | integer \| null | No | Approvals required for change requests (experimental) |
+
+<Tip>
+  The environment `type` is a label only — it does not automatically configure any behavior. You can create environments with any of the predefined types to keep your list organized.
+</Tip>

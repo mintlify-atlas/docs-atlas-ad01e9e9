@@ -1,0 +1,131 @@
+---
+title: 'SDK overview'
+description: 'Connect your application to Unleash using an official SDK. Unleash supports 15 official SDKs across backend and frontend platforms, plus community-maintained SDKs for additional languages.'
+---
+
+Unleash SDKs connect your application to the Unleash API. Once connected, they fetch feature flag configurations, evaluate activation strategies locally, and report usage metrics back to Unleash.
+
+## What SDKs do
+
+Every Unleash SDK handles three responsibilities:
+
+1. **Fetch flags** — The SDK retrieves feature flag configurations from Unleash on startup and at a regular polling interval (typically every 15 seconds).
+2. **Evaluate locally** — Flag evaluation happens in your application process, not on the Unleash server. The SDK applies activation strategies (gradual rollout, user IDs, custom constraints) against the current context without making a network call per evaluation.
+3. **Report metrics** — SDKs accumulate usage data (how many times each flag evaluated to `true` or `false`, and which variant was served) and flush it to Unleash in hourly metric buckets.
+
+## Two categories of SDK
+
+Unleash SDKs fall into two categories depending on where your code runs.
+
+| | Server-side SDKs | Client-side SDKs |
+|---|---|---|
+| **Runs in** | Backend services, APIs, server-rendered apps | Browsers, mobile apps, SPAs |
+| **Connects to** | Unleash API directly (`/api/`) | Unleash Proxy, Edge, or the Frontend API (`/api/frontend`) |
+| **Receives** | Full flag config including strategies and constraints | Pre-evaluated flag state only (enabled/disabled + variant) |
+| **Auth** | Backend API token | Client key (frontend token) |
+
+<Note>
+Client-side SDKs never connect directly to the main Unleash API. They use the Frontend API or Unleash Edge, which return pre-evaluated results. This protects sensitive strategy configuration and reduces load on the Unleash server.
+</Note>
+
+## Polling and caching
+
+SDKs cache the full flag configuration in memory after the first successful fetch. Subsequent flag evaluations are synchronous and do not touch the network.
+
+By default, SDKs re-poll Unleash every **15 seconds** to pick up configuration changes. Most SDKs let you override this interval. If the Unleash server is temporarily unreachable, the SDK continues serving flags from its last-known cache.
+
+On startup, SDKs emit a `ready` event (or equivalent) once the initial fetch completes. You should wait for this event before evaluating flags in production code, or configure bootstrapping to serve flags from a local snapshot before the first poll.
+
+## Unleash context
+
+Activation strategies use the Unleash context to decide whether a flag is enabled for a specific request or user. The SDK context fields defined in the API are:
+
+| Field | Type | Description |
+|---|---|---|
+| `appName` | string | **Required.** The name of the application. |
+| `userId` | string | An identifier for the current user (e.g. `username@provider.com`). |
+| `sessionId` | string | An identifier for the current session. |
+| `remoteAddress` | string | The IP address of the client (e.g. `192.168.1.1`). |
+| `environment` | string | The environment the app is running in. Deprecated in favor of the API key's environment. |
+| `currentTime` | string | An RFC3339 datetime. Defaults to the current time if not set. |
+| `properties` | object | A map of custom string key/value pairs for custom context fields. |
+
+Context is typically set once at SDK initialization and overridden per-request in server-side SDKs.
+
+## Official SDKs
+
+Unleash maintains 15 official SDKs. All source code and installation instructions live in the linked GitHub repositories.
+
+### Backend (server-side)
+
+<CardGroup cols={2}>
+  <Card title="Go SDK" icon="golang" href="https://github.com/Unleash/unleash-client-go">
+    Connect Go services directly to the Unleash API.
+  </Card>
+  <Card title="Java SDK" icon="java" href="https://github.com/Unleash/unleash-client-java">
+    Maven/Gradle artifact: `io.getunleash:unleash-client-java`
+  </Card>
+  <Card title="Node.js SDK" icon="node-js" href="https://github.com/Unleash/unleash-client-node">
+    npm package: `unleash-client`
+  </Card>
+  <Card title="PHP SDK" icon="php" href="https://github.com/Unleash/unleash-client-php">
+    Composer package: `unleash/client`
+  </Card>
+  <Card title="Python SDK" icon="python" href="https://github.com/Unleash/unleash-client-python">
+    PyPI package: `UnleashClient`
+  </Card>
+  <Card title="Ruby SDK" icon="gem" href="https://github.com/Unleash/unleash-client-ruby">
+    RubyGems: `unleash`
+  </Card>
+  <Card title="Rust SDK" icon="rust" href="https://github.com/unleash/unleash-client-rust">
+    crates.io: `unleash-api-client`
+  </Card>
+  <Card title=".NET SDK" icon="microsoft" href="https://github.com/Unleash/unleash-client-dotnet">
+    NuGet: `Unleash.Client`
+  </Card>
+</CardGroup>
+
+### Frontend (client-side)
+
+<CardGroup cols={2}>
+  <Card title="JavaScript SDK" icon="js" href="https://github.com/Unleash/unleash-proxy-client-js">
+    npm package: `unleash-proxy-client`
+  </Card>
+  <Card title="React SDK" icon="react" href="https://github.com/Unleash/proxy-client-react">
+    npm package: `@unleash/proxy-client-react`
+  </Card>
+  <Card title="Android SDK" icon="android" href="https://github.com/Unleash/unleash-android-proxy-sdk">
+    Maven: `io.getunleash:unleash-android`
+  </Card>
+  <Card title="Flutter SDK" icon="mobile" href="https://github.com/Unleash/unleash-proxy-client-flutter">
+    pub.dev: `unleash_proxy_client_flutter`
+  </Card>
+  <Card title="iOS SDK" icon="apple" href="https://github.com/Unleash/unleash-proxy-client-swift">
+    Swift Package Manager / CocoaPods
+  </Card>
+  <Card title="Svelte SDK" icon="bolt" href="https://github.com/Unleash/proxy-client-svelte">
+    npm package: `@unleash/proxy-client-svelte`
+  </Card>
+  <Card title="Vue SDK" icon="vuejs" href="https://github.com/Unleash/proxy-client-vue">
+    npm package: `@unleash/proxy-client-vue`
+  </Card>
+</CardGroup>
+
+## Community SDKs
+
+The Unleash community has built additional SDKs for languages and frameworks not covered by the official list, including Elixir, Dart, Clojure, and more. See the [community SDKs list](https://docs.getunleash.io/sdks#community-sdks) on the Unleash documentation site.
+
+<Tip>
+You can also implement your own SDK by following the [Unleash client specification](https://github.com/Unleash/client-specification). The spec defines the expected behavior for flag evaluation, metrics reporting, and context handling.
+</Tip>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Server-side SDKs" href="/sdks/server-side">
+    Backend integration guide with Node.js, Python, and Java examples.
+  </Card>
+  <Card title="Client-side SDKs" href="/sdks/client-side">
+    Frontend and mobile integration guide with JavaScript and React examples.
+  </Card>
+</CardGroup>

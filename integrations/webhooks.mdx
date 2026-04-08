@@ -1,0 +1,180 @@
+---
+title: "Webhooks"
+description: "Send HTTP POST requests to any URL when feature flag events occur in Unleash."
+---
+
+Webhooks are a generic way to post messages from Unleash to third-party services. When a flag event occurs — such as a flag being enabled, a strategy being updated, or a change request being applied — Unleash sends an HTTP POST to your configured URL.
+
+## Set up a webhook
+
+<Steps>
+  <Step title="Open Integrations">
+    In Unleash, navigate to **Settings** → **Integrations** and click **Add new integration**.
+  </Step>
+  <Step title="Select Webhook">
+    Choose **Webhook** from the list of available integrations.
+  </Step>
+  <Step title="Configure the webhook">
+    Fill in the configuration fields and select which events should trigger the webhook.
+  </Step>
+  <Step title="Save">
+    Click **Create integration**. Unleash will POST to your URL whenever a selected event fires.
+  </Step>
+</Steps>
+
+## Configuration options
+
+<ParamField body="url" type="string" required>
+  The URL Unleash will POST to when an event fires. Unleash retries once if the first attempt fails.
+</ParamField>
+
+<ParamField body="contentType" type="string">
+  The `Content-Type` header value. Defaults to `application/json`.
+</ParamField>
+
+<ParamField body="authorization" type="string">
+  Value for the `Authorization` header. Leave blank to omit the header.
+</ParamField>
+
+<ParamField body="customHeaders" type="string">
+  A JSON object of extra HTTP headers to include. Both keys and values must be strings.
+
+  ```json
+  {
+    "X-My-Header": "my-value",
+    "X-Another": "another-value"
+  }
+  ```
+</ParamField>
+
+<ParamField body="bodyTemplate" type="string">
+  A [Mustache](https://mustache.github.io/) template for the POST body. If left empty, the full Unleash event object is sent as JSON.
+
+  Available template variables:
+  - `{{event.type}}` — event type string
+  - `{{event.createdBy}}` — user who triggered the event
+  - `{{event.data.name}}` — feature flag name
+  - `{{{eventJson}}}` — full event serialized as a JSON string (triple braces to avoid escaping)
+  - `"{{eventMarkdown}}"` — human-readable markdown description of the event
+</ParamField>
+
+## Supported events
+
+Unleash can trigger your webhook on the following events:
+
+| Event | Description |
+|-------|-------------|
+| `feature-created` | A feature flag was created |
+| `feature-updated` | A feature flag was updated |
+| `feature-archived` | A feature flag was archived |
+| `feature-revived` | An archived flag was revived |
+| `feature-stale-on` | A flag was marked as stale |
+| `feature-stale-off` | A flag was unmarked as stale |
+| `feature-completed` | A flag was marked as completed |
+| `feature-environment-enabled` | A flag was enabled in an environment |
+| `feature-environment-disabled` | A flag was disabled in an environment |
+| `feature-strategy-add` | A strategy was added to a flag |
+| `feature-strategy-update` | A strategy was updated on a flag |
+| `feature-strategy-remove` | A strategy was removed from a flag |
+| `feature-metadata-updated` | Flag metadata (description, type) was changed |
+| `feature-variants-updated` | Variants were updated on a flag |
+| `feature-project-change` | A flag was moved to a different project |
+| `feature-tagged` | A tag was added to a flag |
+| `feature-untagged` | A tag was removed from a flag |
+| `feature-potentially-stale-on` | A flag was auto-detected as potentially stale |
+| `change-request-created` | A change request was created |
+| `change-request-applied` | A change request was applied |
+| `change-request-approved` | A change request was approved |
+| `change-request-cancelled` | A change request was cancelled |
+
+## Default payload
+
+If you don't provide a body template, Unleash sends the raw event object as JSON:
+
+```json
+{
+  "id": 42,
+  "type": "feature-environment-enabled",
+  "createdBy": "user@example.com",
+  "createdAt": "2024-03-15T10:00:00.000Z",
+  "data": {
+    "name": "my-feature-flag",
+    "project": "default",
+    "environment": "production"
+  },
+  "tags": []
+}
+```
+
+## Custom body template
+
+Use a Mustache template to shape the payload to match what your target service expects:
+
+```json
+{
+  "event": "{{event.type}}",
+  "flag": "{{event.data.name}}",
+  "actor": "{{event.createdBy}}",
+  "timestamp": "{{event.createdAt}}",
+  "detail": "{{eventMarkdown}}"
+}
+```
+
+To embed the full event as a nested JSON object:
+
+```
+{
+  "source": "unleash",
+  "payload": {{{eventJson}}}
+}
+```
+
+<Note>
+  Use triple braces `{{{eventJson}}}` (not double) to prevent Mustache from HTML-escaping the JSON string.
+</Note>
+
+## Receiving webhooks in Node.js
+
+Here's a minimal Express server that receives and logs Unleash webhook payloads:
+
+```javascript server.js
+const express = require('express');
+const app = express();
+
+app.use(express.json());
+
+app.post('/unleash-webhook', (req, res) => {
+  const event = req.body;
+  console.log(`Received event: ${event.type} for flag: ${event.data?.name}`);
+  res.sendStatus(200);
+});
+
+app.listen(3000, () => console.log('Listening on port 3000'));
+```
+
+## Securing your webhook
+
+Use the **Authorization** field to add a secret token. Unleash sends it as the `Authorization` header on every request. Verify it in your handler:
+
+```javascript server.js
+app.post('/unleash-webhook', (req, res) => {
+  const token = req.headers['authorization'];
+  if (token !== process.env.WEBHOOK_SECRET) {
+    return res.sendStatus(401);
+  }
+  // process event...
+  res.sendStatus(200);
+});
+```
+
+<Tip>
+  You can also use the **Extra HTTP Headers** field to pass a custom header like `X-Webhook-Secret` if your target service requires a specific header name.
+</Tip>
+
+## Troubleshooting
+
+**Unleash reports a failed webhook** — Check that your endpoint returns a 2xx status code. Unleash marks the delivery as failed for any non-2xx response.
+
+**Events not arriving** — Verify you've selected the correct event types in the integration configuration. Only checked events trigger the webhook.
+
+**JSON parse error for custom headers** — The **Extra HTTP Headers** field must be a valid JSON object. Validate it with a JSON linter before saving.

@@ -1,0 +1,177 @@
+---
+title: 'API introduction'
+description: 'An overview of the Unleash REST API — base URL, versioning, HTTP methods, pagination, error responses, and response format.'
+---
+
+The Unleash REST API gives you programmatic access to every action available in the admin UI. You can create and archive feature flags, manage activation strategies, configure projects and environments, administer users, and manage API tokens — all without touching the dashboard.
+
+Every Unleash deployment exposes the same API surface. The OpenAPI specification is available at `/api/admin/spec.json` on your instance.
+
+## Base URL
+
+All endpoints are relative to your Unleash server URL with the `/api/` prefix:
+
+```
+https://your-unleash.example.com/api/
+```
+
+The three main API subtrees are:
+
+| Prefix | Purpose |
+|---|---|
+| `/api/admin/` | Management operations — flags, projects, users, tokens |
+| `/api/client/` | Backend SDK bootstrap and metrics ingestion |
+| `/api/frontend/` | Frontend SDK evaluated flag delivery |
+
+<Note>
+This reference covers the Admin API (`/api/admin/`). The Client and Frontend APIs are documented separately under [Client APIs](/api/client-features).
+</Note>
+
+## Versioning
+
+The current stable API version is **v1**. The version is not part of the URL path — all endpoints are directly under `/api/admin/`. Backward-incompatible changes are avoided within a major version; when they are necessary they are announced with a deprecation period.
+
+The OpenAPI info block in the source declares this as `Unleash API` at the version matching the running server release.
+
+## Authentication
+
+All API requests require an `Authorization` header containing a valid API token. Unleash does **not** use a `Bearer` prefix — pass the raw token value:
+
+```bash
+Authorization: your-api-token-here
+```
+
+See the [Authentication](/api/authentication) page for full details on token types, scopes, and how to create tokens.
+
+## HTTP methods
+
+Unleash follows standard REST conventions:
+
+| Method | Usage |
+|---|---|
+| `GET` | Retrieve a resource or list of resources |
+| `POST` | Create a new resource |
+| `PUT` | Replace a resource entirely |
+| `PATCH` | Apply partial updates to a resource |
+| `DELETE` | Remove a resource |
+
+## Response format
+
+All responses are JSON. Successful requests return `Content-Type: application/json`.
+
+Dates and timestamps are ISO 8601 strings in UTC:
+
+```json
+"createdAt": "2023-04-19T08:15:14.000Z"
+```
+
+Nullable fields are included in the response with a `null` value rather than being omitted.
+
+## Pagination
+
+Endpoints that return lists support offset-based pagination using two query parameters:
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `limit` | string | `50` | Number of results to return per page |
+| `offset` | string | `0` | Number of results to skip before the page starts |
+
+Example request fetching the second page of 20 results:
+
+```bash
+curl https://your-unleash.example.com/api/admin/features?limit=20&offset=20 \
+  -H "Authorization: your-admin-token"
+```
+
+Not all list endpoints implement pagination — some return the full collection. Check the individual endpoint documentation for details.
+
+## Rate limiting
+
+Rate limiting is applied selectively to specific endpoints rather than globally across all API calls. The affected endpoints are authentication-related operations:
+
+- **Simple login** (`POST /auth/simple`) — configurable per minute, default **10 req/min**
+- **Password reset** — configurable per minute, default **1 req/min**
+- **User creation** — configurable per minute, default **20 req/min**
+- **Signal endpoints** — configurable per second, default **1 req/sec**
+
+When a rate limit is exceeded, the server returns `429 Too Many Requests`. Standard admin API endpoints that use token authentication are not rate-limited by default.
+
+## Error responses
+
+When a request fails, Unleash returns a JSON error object with a consistent shape:
+
+```json
+{
+  "id": "0b84c7fd-5278-4087-832d-0b502c7929b3",
+  "name": "ValidationError",
+  "message": "We couldn't find an addon provider with the name that you are trying to add ('bogus-addon')",
+  "details": [
+    {
+      "message": "We couldn't find an addon provider with the name that you are trying to add ('bogus-addon')"
+    }
+  ]
+}
+```
+
+<ResponseField name="id" type="string" required>
+  A unique identifier for this specific error occurrence. Use this ID to correlate errors with server logs.
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  The error type. Machine-readable. Common values include `ValidationError`, `NotFoundError`, `NoAccessError`, `AuthenticationRequired`, `InvalidTokenError`, `ForbiddenError`, and `BadDataError`.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  A human-readable explanation of what went wrong.
+</ResponseField>
+
+<ResponseField name="details" type="object[]">
+  An array of detail objects, each with a `message` field. Validation errors may include one detail entry per invalid field.
+</ResponseField>
+
+### Common HTTP status codes
+
+| Status | Meaning |
+|---|---|
+| `200 OK` | Request succeeded |
+| `201 Created` | Resource was created |
+| `400 Bad Request` | Request body failed validation |
+| `401 Unauthorized` | Missing or invalid API token |
+| `403 Forbidden` | Token exists but lacks the required permission |
+| `404 Not Found` | The requested resource does not exist |
+| `409 Conflict` | A resource with the same unique identifier already exists |
+| `415 Unsupported Media Type` | Missing or wrong `Content-Type` header on a request with a body |
+| `429 Too Many Requests` | Rate limit exceeded |
+
+## Content type
+
+Requests with a body (POST, PUT, PATCH) must include:
+
+```
+Content-Type: application/json
+```
+
+Omitting this header on endpoints that require a body returns `415 Unsupported Media Type`.
+
+## API reference sections
+
+<CardGroup cols={2}>
+  <Card title="Feature flags" icon="flag" href="/api/features">
+    Create, archive, enable, and disable feature flags. Manage strategies and variants.
+  </Card>
+  <Card title="Projects" icon="folder" href="/api/projects">
+    Create and manage projects. Assign flags and configure project-level settings.
+  </Card>
+  <Card title="Environments" icon="layers" href="/api/environments">
+    List and manage environments. Enable or disable flags per environment.
+  </Card>
+  <Card title="Users" icon="users" href="/api/users">
+    Create and manage users. Assign roles and permissions.
+  </Card>
+  <Card title="API tokens" icon="key" href="/api/api-tokens">
+    Create, list, and revoke API tokens for automation, SDKs, and personal access.
+  </Card>
+  <Card title="Authentication" icon="lock" href="/api/authentication">
+    Understand token types and how to authenticate requests.
+  </Card>
+</CardGroup>

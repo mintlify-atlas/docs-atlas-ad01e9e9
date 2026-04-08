@@ -1,0 +1,133 @@
+{
+  "projectType": "saas",
+  "projectName": "Unleash",
+  "projectDescription": "Open-source feature management platform that enables teams to safely deploy, test, and control feature flags across any language or framework.",
+  "theme": "palm",
+  "primaryColor": "#214651",
+  "lightColor": "#8ca4a4",
+  "darkColor": "#e9eef0",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "self-hosting"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/feature-flags",
+              "concepts/activation-strategies",
+              "concepts/environments",
+              "concepts/projects-and-segments"
+            ]
+          },
+          {
+            "group": "Using Unleash",
+            "pages": [
+              "guides/managing-flags",
+              "guides/gradual-rollouts",
+              "guides/variants",
+              "guides/lifecycle"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/overview",
+              "integrations/slack",
+              "integrations/datadog",
+              "integrations/webhooks"
+            ]
+          },
+          {
+            "group": "SDKs",
+            "pages": [
+              "sdks/overview",
+              "sdks/server-side",
+              "sdks/client-side"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/introduction",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Feature Flags",
+            "pages": [
+              "api/features",
+              "api/strategies",
+              "api/variants",
+              "api/segments"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "api/projects",
+              "api/environments",
+              "api/users",
+              "api/api-tokens"
+            ]
+          },
+          {
+            "group": "Client APIs",
+            "pages": [
+              "api/client-features",
+              "api/frontend-api",
+              "api/metrics"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Feature flags and toggles for any language or framework",
+    "Activation strategies: gradual rollout, user targeting, IP-based, and custom",
+    "Multiple environments (development, staging, production)",
+    "Projects for organizing feature flags by team or service",
+    "Segments for grouping users for targeted releases",
+    "Playground for evaluating flag behavior against simulated contexts",
+    "Variants for A/B testing and multivariate experiments",
+    "Integrations with Slack, Datadog, Microsoft Teams, and webhooks",
+    "15+ official SDKs across backend and frontend frameworks",
+    "Feature lifecycle management with stale flag detection",
+    "Audit logs for full change history",
+    "Role-based access control (Enterprise)",
+    "Change requests for safe flag changes (Enterprise)",
+    "Single sign-on (SSO) support (Enterprise)",
+    "Unleash Edge for scalable frontend flag delivery"
+  ],
+  "publicApiSurface": [
+    "GET /api/admin/features — list all feature flags",
+    "POST /api/admin/projects/:projectId/features — create feature flag",
+    "GET /api/client/features — get flags for backend SDK",
+    "GET /api/frontend — get flags for frontend SDK",
+    "POST /api/client/metrics — report SDK metrics",
+    "GET /api/admin/segments — list segments",
+    "GET /api/admin/projects — list projects",
+    "GET /api/admin/environments — list environments",
+    "GET /api/admin/users — list users",
+    "POST /api/admin/user-admin — create user",
+    "GET /api/admin/api-tokens — list API tokens",
+    "POST /api/admin/api-tokens — create API token",
+    "POST /api/admin/addons — create integration addon",
+    "GET /api/admin/events — list audit events",
+    "POST /api/playground — evaluate flags for a context"
+  ]
+}

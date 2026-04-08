@@ -1,0 +1,431 @@
+---
+title: 'Strategies API'
+description: 'Add, configure, update, and delete activation strategies on feature flags in Unleash.'
+---
+
+Activation strategies determine which users see a given feature flag as enabled. Each strategy is attached to a feature flag in a specific environment.
+
+<Note>
+  All requests require an admin API token in the `Authorization` header.
+</Note>
+
+Strategy endpoints are nested under the environment path:
+
+```
+/api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies
+```
+
+---
+
+## Strategy types
+
+Unleash ships with these built-in strategy types. The strategy name in the `name` field must match exactly.
+
+| Name | Description |
+|------|-------------|
+| `default` | Enabled for all users unconditionally. |
+| `flexibleRollout` | Gradual rollout with configurable stickiness and group ID. The recommended choice for percentage-based rollouts. |
+| `remoteAddress` | Enabled for specific IP addresses listed in `IPs`. |
+| `applicationHostname` | Enabled for specific application hostnames. |
+
+Legacy strategies (deprecated in favour of `flexibleRollout`):
+
+| Name | Description |
+|------|-------------|
+| `gradualRolloutUserId` | Gradual rollout by user ID. |
+| `gradualRolloutSessionId` | Gradual rollout by session ID. |
+| `gradualRolloutRandom` | Gradual rollout random per request. |
+
+You can also define **custom strategy types** in **Settings → Strategies** and attach them to flags. The `userWithId` strategy (enabled for a specific list of user IDs) is a common custom strategy used by many Unleash instances.
+
+<Tip>
+  Prefer `flexibleRollout` for percentage-based rollouts. It supports stickiness by `userId`, `sessionId`, `random`, or a custom context field. To target specific user IDs, use `flexibleRollout` at 100% combined with a `userId` `IN` constraint.
+</Tip>
+
+---
+
+## Strategy parameters
+
+The `parameters` object on each strategy holds strategy-specific configuration. All values are strings.
+
+### `default`
+
+No parameters required.
+
+### `userWithId`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `userIds` | string | Comma-separated list of user IDs, e.g. `"user1,user2,user3"`. |
+
+### `remoteAddress`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `IPs` | string | Comma-separated list of IP addresses or CIDR ranges. |
+
+### `flexibleRollout`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `rollout` | string | Percentage of users to enable for, `"0"` to `"100"`. |
+| `stickiness` | string | How to assign users: `"default"`, `"userId"`, `"sessionId"`, `"random"`, or a custom context field name. |
+| `groupId` | string | Groups multiple flags so users get consistent treatment. Defaults to the flag name. |
+
+### `applicationHostname`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `hostNames` | string | Comma-separated list of hostnames. |
+
+---
+
+## Constraint schema
+
+Constraints narrow which users a strategy applies to based on context fields. All operators are applied to a named context field.
+
+<ResponseField name="contextName" type="string" required>
+  The context field to evaluate, e.g. `userId`, `appName`, or a custom context field.
+</ResponseField>
+
+<ResponseField name="operator" type="string" required>
+  Comparison operator. Supported values: `IN`, `NOT_IN`, `STR_CONTAINS`, `STR_STARTS_WITH`, `STR_ENDS_WITH`, `NUM_EQ`, `NUM_GT`, `NUM_GTE`, `NUM_LT`, `NUM_LTE`, `DATE_BEFORE`, `DATE_AFTER`, `SEMVER_EQ`, `SEMVER_GT`, `SEMVER_LT`.
+</ResponseField>
+
+<ResponseField name="values" type="string[]">
+  List of values for multi-value operators such as `IN` and `NOT_IN`.
+</ResponseField>
+
+<ResponseField name="value" type="string">
+  Single value for scalar operators such as `NUM_GT` or `DATE_AFTER`.
+</ResponseField>
+
+<ResponseField name="caseInsensitive" type="boolean">
+  If `true`, string comparisons ignore case. Defaults to `false`.
+</ResponseField>
+
+<ResponseField name="inverted" type="boolean">
+  If `true`, negates the result of the constraint evaluation. Defaults to `false`.
+</ResponseField>
+
+---
+
+## List strategies for a feature
+
+Returns all strategy configurations for a feature flag in a given environment.
+
+```
+GET /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies
+```
+
+```bash
+curl "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+[
+  {
+    "id": "6b5157cb-343a-41e7-bfa3-7b4ec3044840",
+    "name": "flexibleRollout",
+    "title": "Gradual Rollout 25-Prod",
+    "disabled": false,
+    "featureName": "disable-comments",
+    "sortOrder": 0,
+    "segments": [1],
+    "constraints": [
+      {
+        "contextName": "appName",
+        "operator": "IN",
+        "values": ["my-app"],
+        "inverted": false,
+        "caseInsensitive": false
+      }
+    ],
+    "parameters": {
+      "rollout": "25",
+      "stickiness": "userId",
+      "groupId": "disable-comments"
+    },
+    "variants": []
+  }
+]
+```
+
+---
+
+## Add a strategy
+
+Attaches a new activation strategy to a feature flag in the specified environment.
+
+```
+POST /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies
+```
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  The strategy type name (e.g. `flexibleRollout`, `default`, `userWithId`).
+</ParamField>
+
+<ParamField body="title" type="string">
+  Optional human-readable label for this strategy instance.
+</ParamField>
+
+<ParamField body="disabled" type="boolean">
+  If `true`, the strategy is stored but not evaluated by SDKs. Defaults to `false`.
+</ParamField>
+
+<ParamField body="sortOrder" type="number">
+  Controls the order strategies are evaluated. Lower numbers evaluate first.
+</ParamField>
+
+<ParamField body="parameters" type="object">
+  Strategy-specific parameters. All values must be strings. See [strategy parameters](#strategy-parameters) for details per strategy type.
+</ParamField>
+
+<ParamField body="constraints" type="object[]">
+  Zero or more constraint objects. See [constraint schema](#constraint-schema).
+</ParamField>
+
+<ParamField body="segments" type="number[]">
+  IDs of [segments](/api/segments) to attach to this strategy.
+</ParamField>
+
+<ParamField body="variants" type="object[]">
+  Strategy-level variants. See [strategy variants](/api/variants#strategy-variants) for the schema.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="id" type="string" required>
+  UUID assigned to this strategy instance.
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  The strategy type name.
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  Human-readable label.
+</ResponseField>
+
+<ResponseField name="disabled" type="boolean">
+  Whether the strategy is disabled.
+</ResponseField>
+
+<ResponseField name="featureName" type="string">
+  The feature flag this strategy belongs to.
+</ResponseField>
+
+<ResponseField name="sortOrder" type="number">
+  Evaluation order position.
+</ResponseField>
+
+<ResponseField name="parameters" type="object">
+  The strategy parameters.
+</ResponseField>
+
+<ResponseField name="constraints" type="object[]">
+  The attached constraints.
+</ResponseField>
+
+<ResponseField name="segments" type="number[]">
+  IDs of attached segments.
+</ResponseField>
+
+<ResponseField name="variants" type="object[]">
+  Strategy-level variants.
+</ResponseField>
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "flexibleRollout",
+    "title": "Gradual Rollout 25-Prod",
+    "parameters": {
+      "rollout": "25",
+      "stickiness": "userId",
+      "groupId": "disable-comments"
+    },
+    "constraints": [
+      {
+        "contextName": "appName",
+        "operator": "IN",
+        "values": ["my-app"],
+        "inverted": false,
+        "caseInsensitive": false
+      }
+    ],
+    "segments": [],
+    "variants": []
+  }'
+```
+
+```json
+{
+  "id": "6b5157cb-343a-41e7-bfa3-7b4ec3044840",
+  "name": "flexibleRollout",
+  "title": "Gradual Rollout 25-Prod",
+  "disabled": false,
+  "featureName": "disable-comments",
+  "sortOrder": 0,
+  "parameters": {
+    "rollout": "25",
+    "stickiness": "userId",
+    "groupId": "disable-comments"
+  },
+  "constraints": [
+    {
+      "contextName": "appName",
+      "operator": "IN",
+      "values": ["my-app"],
+      "inverted": false,
+      "caseInsensitive": false
+    }
+  ],
+  "segments": [],
+  "variants": []
+}
+```
+
+---
+
+## Get a strategy
+
+Returns the configuration for a single strategy by its ID.
+
+```
+GET /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies/:strategyId
+```
+
+```bash
+curl "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies/6b5157cb-343a-41e7-bfa3-7b4ec3044840" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+---
+
+## Update a strategy
+
+Replaces the entire strategy configuration. All fields you want to keep must be included in the request body.
+
+```
+PUT /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies/:strategyId
+```
+
+<Warning>
+  This is a full replacement. Any field you omit (such as `constraints` or `segments`) will be reset to its default — an empty array for `segmentIds`.
+</Warning>
+
+**Request body**
+
+The request body accepts the same fields as [Add a strategy](#add-a-strategy). All currently configured segments are cleared if `segmentIds` is omitted.
+
+```bash
+curl -X PUT \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies/6b5157cb-343a-41e7-bfa3-7b4ec3044840" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "flexibleRollout",
+    "title": "Gradual Rollout 50-Prod",
+    "parameters": {
+      "rollout": "50",
+      "stickiness": "userId",
+      "groupId": "disable-comments"
+    },
+    "constraints": [],
+    "segments": [],
+    "variants": []
+  }'
+```
+
+```json
+{
+  "id": "6b5157cb-343a-41e7-bfa3-7b4ec3044840",
+  "name": "flexibleRollout",
+  "title": "Gradual Rollout 50-Prod",
+  "disabled": false,
+  "featureName": "disable-comments",
+  "sortOrder": 0,
+  "parameters": {
+    "rollout": "50",
+    "stickiness": "userId",
+    "groupId": "disable-comments"
+  },
+  "constraints": [],
+  "segments": [],
+  "variants": []
+}
+```
+
+---
+
+## Patch a strategy
+
+Applies a [JSON Patch (RFC 6902)](https://www.rfc-editor.org/rfc/rfc6902) document to a strategy, updating only the specified fields.
+
+```
+PATCH /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies/:strategyId
+```
+
+**Request body**
+
+An array of JSON Patch operation objects. Each object must include `op` (`add`, `replace`, `remove`), `path`, and (for `add`/`replace`) `value`.
+
+```bash
+curl -X PATCH \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies/6b5157cb-343a-41e7-bfa3-7b4ec3044840" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '[{"op": "replace", "path": "/parameters/rollout", "value": "75"}]'
+```
+
+---
+
+## Delete a strategy
+
+Removes a strategy from a feature flag in the specified environment.
+
+```
+DELETE /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies/:strategyId
+```
+
+Returns `200` with an empty body on success.
+
+```bash
+curl -X DELETE \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies/6b5157cb-343a-41e7-bfa3-7b4ec3044840" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+---
+
+## Set strategy sort order
+
+Sets the evaluation order of all strategies on a feature flag in an environment. Strategies are evaluated in ascending sort order.
+
+```
+POST /api/admin/projects/:projectId/features/:featureName/environments/:environment/strategies/set-sort-order
+```
+
+**Request body**
+
+An array of objects, each with the strategy `id` and desired `sortOrder`.
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/strategies/set-sort-order" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '[
+    {"id": "6b5157cb-343a-41e7-bfa3-7b4ec3044840", "sortOrder": 1},
+    {"id": "9f2d3a1c-4e5b-6c7d-8e9f-0a1b2c3d4e5f", "sortOrder": 2}
+  ]'
+```
+
+Returns `200` with an empty body on success.

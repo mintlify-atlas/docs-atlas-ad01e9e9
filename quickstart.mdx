@@ -1,80 +1,220 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: 'Quickstart'
+description: 'Get Unleash running locally, create your first feature flag, and evaluate it from a Node.js application in under 10 minutes.'
 ---
 
-## Get started in three steps
+This guide walks you through the fastest path to a working Unleash setup: starting the server with Docker Compose, creating a flag in the UI, and checking the flag value from application code.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+- [Docker](https://www.docker.com/) and Docker Compose installed on your machine.
+- Node.js 18+ (for the SDK example).
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
 
-### Step 2: Deploy your changes
+<Step title="Start Unleash with Docker Compose">
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+Clone the Unleash repository and start the stack. The default `docker-compose.yml` starts the Unleash server and a PostgreSQL 15 database.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```bash
+git clone git@github.com:Unleash/unleash.git
+cd unleash
+docker compose up -d
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+Docker Compose starts two services:
 
-### Step 3: Go live
+- **web** — the Unleash server at port `4242`, using `unleashorg/unleash-server:latest`.
+- **db** — a PostgreSQL 15 database (not exposed to the host).
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+The server waits for the database to be healthy before starting. After about 15–30 seconds, verify it is up:
+
+```bash
+curl http://localhost:4242/health
+```
+
+Expected response:
+
+```json
+{"health":"GOOD"}
+```
+
+<Note>
+The default `docker-compose.yml` is for local development and demo use only. It uses insecure credentials and does not persist data between container restarts. See the [self-hosting guide](/self-hosting) for production configuration.
+</Note>
+
+</Step>
+
+<Step title="Log in to the admin UI">
+
+Open [http://localhost:4242](http://localhost:4242) in your browser and log in with the default credentials:
+
+| Field | Value |
+|---|---|
+| Username | `admin` |
+| Password | `unleash4all` |
+
+You land on the Unleash dashboard showing the **default** project with **development** and **production** environments.
+
+</Step>
+
+<Step title="Create a feature flag">
+
+1. In the sidebar, click **Feature flags**.
+2. Click **New feature flag**.
+3. Enter a name such as `hello-flag` and click **Create feature flag**.
+4. On the flag detail page, toggle the flag **on** in the **development** environment.
+
+The flag is now enabled for all users in the development environment.
+
+<Tip>
+You can also create flags via the API:
+
+```bash
+curl -X POST http://localhost:4242/api/admin/features \
+  -H "Authorization: default:development.unleash-insecure-api-token" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "hello-flag", "type": "release"}'
+```
+</Tip>
+
+</Step>
+
+<Step title="Connect the Node.js backend SDK">
+
+Install the official Node.js SDK:
+
+```bash
+npm install unleash-client
+```
+
+Create `app.js`:
+
+```javascript app.js
+const { initialize } = require('unleash-client');
+
+const unleash = initialize({
+  url: 'http://localhost:4242/api/',
+  appName: 'my-app',
+  customHeaders: {
+    Authorization: 'default:development.unleash-insecure-api-token',
+  },
+});
+
+unleash.on('ready', () => {
+  const enabled = unleash.isEnabled('hello-flag');
+  console.log(`hello-flag is ${enabled ? 'enabled' : 'disabled'}`);
+  unleash.destroy();
+});
+
+unleash.on('error', (err) => {
+  console.error('Unleash error:', err);
+});
+```
+
+Run it:
+
+```bash
+node app.js
+```
+
+Expected output when the flag is enabled in development:
+
+```
+hello-flag is enabled
+```
+
+The `initialize()` call starts a background sync process that fetches all flag configuration from the Unleash API and caches it locally. The `isEnabled()` call is synchronous and in-process, so it adds no network latency to your request path.
+
+<Note>
+The token `default:development.unleash-insecure-api-token` is pre-created by the Docker Compose setup via the `INIT_BACKEND_API_TOKENS` environment variable. In production, generate tokens from **Admin settings → API access** and treat them as secrets.
+</Note>
+
+</Step>
+
+<Step title="Check the flag in application code">
+
+Use `isEnabled()` anywhere in your application. Pass a context object to enable user-level targeting strategies:
+
+```javascript
+const { initialize } = require('unleash-client');
+
+const unleash = initialize({
+  url: 'http://localhost:4242/api/',
+  appName: 'my-app',
+  customHeaders: {
+    Authorization: 'default:development.unleash-insecure-api-token',
+  },
+});
+
+function handleRequest(userId) {
+  // The context is used by gradual rollout and userIds strategies
+  const context = { userId };
+
+  if (unleash.isEnabled('hello-flag', context)) {
+    return 'New experience';
+  }
+  return 'Existing experience';
+}
+```
+
+The `ready` event fires once the SDK has fetched the initial flag configuration. For HTTP servers, it is safe to start serving requests before `ready` fires — the SDK returns `false` for any flag that has not yet been fetched, which is the safe default.
+
+</Step>
+
+</Steps>
+
+## Connect a frontend SDK (optional)
+
+For browser or mobile applications, use a frontend SDK. These connect to the Unleash Frontend API, which evaluates flags server-side and returns only the results for the current user context.
+
+<CodeGroup>
+
+```bash npm
+npm install unleash-proxy-client
+```
+
+```bash yarn
+yarn add unleash-proxy-client
+```
+
+</CodeGroup>
+
+```javascript browser.js
+import { UnleashClient } from 'unleash-proxy-client';
+
+const unleash = new UnleashClient({
+  url: 'http://localhost:4242/api/frontend/',
+  clientKey: 'default:development.unleash-insecure-frontend-api-token',
+  appName: 'my-frontend-app',
+});
+
+unleash.on('ready', () => {
+  if (unleash.isEnabled('hello-flag')) {
+    console.log('Flag is enabled');
+  }
+});
+
+unleash.start();
+```
+
+<Note>
+Frontend SDK tokens use the `clientKey` option and are separate from backend API tokens. The Docker Compose setup pre-creates the token `default:development.unleash-insecure-frontend-api-token` via `INIT_FRONTEND_API_TOKENS`.
+</Note>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Self-hosting" icon="server" href="/self-hosting">
+    Configure Unleash for production with persistent storage, HTTPS, and secure secrets.
+  </Card>
+  <Card title="Activation strategies" icon="sliders" href="/concepts/activation-strategies">
+    Set up gradual rollouts, user targeting, and custom constraints on your flags.
+  </Card>
+  <Card title="SDK overview" icon="code" href="/sdks/overview">
+    Browse all official backend and frontend SDKs with setup guides.
+  </Card>
+  <Card title="REST API" icon="book" href="/api/introduction">
+    Automate flag management with the Unleash REST API.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

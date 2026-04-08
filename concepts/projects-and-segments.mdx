@@ -1,0 +1,221 @@
+---
+title: 'Projects and segments'
+description: 'Learn how projects group feature flags by team or service, how segments create reusable constraint sets, and how context fields power constraint evaluation.'
+---
+
+## Projects
+
+A **project** is a container for a group of feature flags. Projects are the primary unit of organization in Unleash and the boundary for access control.
+
+Every flag belongs to exactly one project. The project controls:
+
+- Which team members can create, edit, or delete flags.
+- Which environments are available to flags in that project.
+- Naming patterns and defaults applied to new flags.
+
+### The default project
+
+Every Unleash installation includes a project with ID `default`. Flags created without specifying a project are placed in `default`.
+
+```typescript
+// From src/lib/types/project.ts
+export const DEFAULT_PROJECT = 'default';
+```
+
+<Note>
+  In small teams or single-service setups, a single project is often enough. As your organization grows, splitting flags into projects per team or service reduces noise and makes access control manageable.
+</Note>
+
+### Project schema
+
+Key fields from `src/lib/openapi/spec/project-schema.ts`:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique identifier (e.g. `dx-squad`). |
+| `name` | `string` | Human-readable name (e.g. `DX Squad`). |
+| `featureCount` | `number` | Number of flags in the project. |
+| `memberCount` | `number` | Number of members with access. |
+| `technicalDebt` | `number` | Technical debt score from 0 to 100. |
+| `mode` | `string` | Collaboration mode: `open`, `protected`, or `private`. |
+| `owners` | `array` | Users and groups with the Owner role. |
+| `lastReportedFlagUsage` | `string` | Last time any flag in the project reported metrics. |
+
+### Collaboration modes
+
+The `mode` field controls who can interact with flags in a project:
+
+| Mode | Description |
+|---|---|
+| `open` | Any Unleash user can view flags and submit change requests. |
+| `protected` | Only project members can submit change requests. |
+| `private` | Only project members can see or interact with flags. |
+
+### Project-level access control
+
+Access is managed by assigning **roles** to users or groups within a project. Roles include Owner, Member, and custom roles. Owners can grant any role they themselves hold.
+
+```json
+{
+  "id": "dx-squad",
+  "name": "DX Squad",
+  "mode": "protected",
+  "owners": [
+    { "ownerType": "user", "name": "Alice", "email": "alice@example.com" }
+  ]
+}
+```
+
+### Technical debt score
+
+The `technicalDebt` field is a project-level score from 0 to 100 indicating what proportion of flags in the project are stale or potentially stale. A score of 0 means no technical debt; 100 means all flags are stale.
+
+<Tip>
+  Review your project's technical debt score regularly and archive flags that have completed their lifecycle. See [Feature flags](/concepts/feature-flags) for details on stale flags.
+</Tip>
+
+---
+
+## Segments
+
+A **segment** is a named, reusable collection of constraints. Instead of duplicating the same constraint list across multiple strategies, you define the constraints once in a segment and attach the segment to any number of strategies by ID.
+
+```json
+{
+  "id": 1,
+  "name": "internal-users",
+  "description": "Matches requests from internal employees",
+  "constraints": [
+    {
+      "contextName": "userId",
+      "operator": "IN",
+      "values": ["user-1", "user-2", "user-3"]
+    }
+  ]
+}
+```
+
+### Applying a segment to a strategy
+
+Reference a segment in a strategy using its numeric ID in the `segments` array:
+
+```json
+{
+  "name": "flexibleRollout",
+  "parameters": {
+    "rollout": "100",
+    "stickiness": "default",
+    "groupId": "my-feature"
+  },
+  "segments": [1]
+}
+```
+
+When the SDK evaluates the strategy, it first checks that all segment constraints pass, then evaluates the strategy's own rules. If a segment fails, the strategy returns `false`.
+
+### Segment scope
+
+Segments can be **global** (accessible to all projects) or **project-scoped** (accessible only within a specific project). The `project` field on the segment schema identifies which project it belongs to; a `null` value means it is global.
+
+```json
+{
+  "id": 2,
+  "name": "beta-program",
+  "project": "dx-squad",
+  "constraints": [...]
+}
+```
+
+<Note>
+  Global segments are created and managed by Unleash administrators. Project members can create project-scoped segments for their own use.
+</Note>
+
+### Segment schema
+
+From `src/lib/openapi/spec/segment-schema.ts`:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `number` | Numeric identifier. |
+| `name` | `string` | Unique name for the segment. |
+| `description` | `string` | Optional description of who or what this segment matches. |
+| `constraints` | `array` | One or more constraint objects. |
+| `project` | `string \| null` | Project this segment belongs to, or `null` for global segments. |
+| `createdAt` | `string` | RFC 3339 timestamp of when the segment was created. |
+| `createdBy` | `string` | Username of the creator. |
+
+---
+
+## Context fields
+
+A **context field** is a named property that the SDK passes to Unleash during evaluation. Constraints and segments are expressed in terms of context fields. Unleash ships with several built-in context fields and allows you to define custom ones.
+
+### Built-in context fields
+
+These fields are seeded into every Unleash installation and are available for use in all constraints without any additional configuration:
+
+| Field | Description | Supports stickiness |
+|---|---|---|
+| `environment` | The environment name the SDK is connected to. | Yes |
+| `userId` | The identifier of the current user. | Yes |
+| `appName` | The name of the application making the request. | Yes |
+| `sessionId` | The identifier of the current session. | No |
+| `remoteAddress` | The IP address of the requesting client. | No |
+| `currentTime` | The current date and time at the time of evaluation. | No |
+
+The `currentTime` context field was added to support date-based constraints (`DATE_BEFORE`, `DATE_AFTER`). It is automatically populated by the SDK unless you override it.
+
+### Custom context fields
+
+You can add custom context fields to extend the evaluation context with application-specific data. Custom fields appear alongside built-in fields when defining constraints.
+
+```json
+{
+  "name": "subscriptionTier",
+  "description": "The user's subscription level",
+  "legalValues": [
+    { "value": "free" },
+    { "value": "pro" },
+    { "value": "enterprise" }
+  ]
+}
+```
+
+Pass the custom field in the SDK context:
+
+```typescript
+const context = {
+  userId: 'user-123',
+  properties: {
+    subscriptionTier: 'pro',
+  },
+};
+
+unleash.isEnabled('advanced-analytics', context);
+```
+
+Custom fields accessed through `context.properties` are available in constraints using the `contextName` set to the field name.
+
+---
+
+## Segments vs. constraints: when to use each
+
+| Aspect | Constraint | Segment |
+|---|---|---|
+| **Scope** | Attached to a single strategy. | Reusable across many strategies and projects. |
+| **Maintenance** | Must be updated on every strategy individually. | Update once; all strategies referencing it pick up the change. |
+| **Use case** | One-off, strategy-specific filtering. | Shared audience definition (e.g. internal users, beta cohort). |
+| **Visibility** | Only visible in the strategy it is attached to. | Named and discoverable across the Unleash UI. |
+
+<Warning>
+  Updating a segment's constraints immediately affects all strategies that reference it. Review which strategies use a segment before modifying it to avoid unintended rollout changes.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Activation strategies" href="/concepts/activation-strategies">
+    Learn how constraints and segments are evaluated within strategies.
+  </Card>
+  <Card title="Environments" href="/concepts/environments">
+    Understand how environments scope flag configurations.
+  </Card>
+</CardGroup>

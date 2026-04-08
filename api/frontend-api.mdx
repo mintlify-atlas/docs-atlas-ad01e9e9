@@ -1,0 +1,377 @@
+---
+title: 'Frontend API'
+description: 'REST API used by browser and client-side SDKs to get pre-evaluated feature flags without exposing server-side configuration.'
+---
+
+The frontend API is designed for client-side SDKs (browser, mobile) that cannot safely hold a client secret. Instead of returning raw strategy configuration for local evaluation, the server evaluates flags against the provided context and returns only the enabled flags with their resolved variants.
+
+<Info>
+  This API requires a **FRONTEND** token (also called a `clientKey`) in the `Authorization` header. Frontend tokens are safe to embed in browser applications.
+</Info>
+
+<Warning>
+  The frontend API evaluates flags server-side. It does **not** return strategy details, segments, or any internal configuration. This is intentional — exposing rollout percentages and constraint details to end users is a security concern.
+</Warning>
+
+## Authentication
+
+Pass the frontend token as a bearer token:
+
+```
+Authorization: your-frontend-token
+```
+
+Frontend tokens are created in the Unleash admin UI or API and scoped to a specific environment.
+
+---
+
+## GET /api/frontend
+
+Returns the list of feature flags that evaluate to **enabled** for the given context. Flags that are disabled for the provided context are omitted from the response entirely.
+
+Context values are provided as query parameters. The `userId`, `sessionId`, `remoteAddress`, and custom `properties.*` parameters map directly to the Unleash evaluation context.
+
+### Query parameters
+
+<ParamField query="userId" type="string">
+  The current user's identifier. Used for `flexibleRollout` stickiness and `userId`-based constraints. Example: `username@example.com`.
+</ParamField>
+
+<ParamField query="sessionId" type="string">
+  An identifier for the current session. Used for session-based rollout stickiness. Example: `b65e7b23-fec0-4814-a129-0e9861ef18fc`.
+</ParamField>
+
+<ParamField query="remoteAddress" type="string">
+  The client's IP address. Used by `remoteAddress` strategies. Example: `192.168.1.1`.
+</ParamField>
+
+<ParamField query="appName" type="string">
+  The name of the application making the request. Example: `my-react-app`.
+</ParamField>
+
+<ParamField query="currentTime" type="string">
+  Override the current time for evaluation. RFC-3339 format. Example: `2024-01-01T00:00:00Z`.
+</ParamField>
+
+<ParamField query="properties.*" type="string">
+  Custom context properties. Pass as `properties.fieldName=value`. Example: `properties.tenantId=acme-corp`.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="toggles" type="object[]" required>
+  List of feature flags that are enabled for the provided context. Flags evaluating to disabled are not included.
+
+  <Expandable title="toggle object properties">
+    <ResponseField name="name" type="string" required>
+      Unique name of the feature flag.
+    </ResponseField>
+    <ResponseField name="enabled" type="boolean" required>
+      Always `true`. Only enabled flags appear in the response.
+    </ResponseField>
+    <ResponseField name="impressionData" type="boolean" required>
+      `true` if the SDK should emit an impression event when this flag is evaluated.
+    </ResponseField>
+    <ResponseField name="variant" type="object">
+      The resolved variant for this flag and context. Present when the flag has variants configured.
+
+      <Expandable title="variant object properties">
+        <ResponseField name="name" type="string" required>
+          The variant name. Is unique within the flag's variant set.
+        </ResponseField>
+        <ResponseField name="enabled" type="boolean" required>
+          Whether this variant is enabled. `false` when the flag has no variants or the user is assigned the built-in `disabled` variant.
+        </ResponseField>
+        <ResponseField name="feature_enabled" type="boolean">
+          Whether the underlying feature flag is enabled. Useful when distinguishing between "flag disabled" and "flag enabled but user received the disabled variant".
+        </ResponseField>
+        <ResponseField name="payload" type="object">
+          Optional structured payload attached to this variant.
+
+          <Expandable title="payload properties">
+            <ResponseField name="type" type="string" required>
+              Payload format: `json`, `csv`, `string`, or `number`.
+            </ResponseField>
+            <ResponseField name="value" type="string" required>
+              The payload value serialised as a string. Parse according to `type`.
+            </ResponseField>
+          </Expandable>
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<RequestExample>
+
+```bash cURL (no context)
+curl --request GET \
+  --url https://unleash.example.com/api/frontend \
+  --header 'Authorization: your-frontend-token'
+```
+
+```bash cURL (with user context)
+curl --request GET \
+  --url 'https://unleash.example.com/api/frontend?userId=user-123&sessionId=sess-abc&properties.tenantId=acme' \
+  --header 'Authorization: your-frontend-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "toggles": [
+    {
+      "name": "disable-comments",
+      "enabled": true,
+      "impressionData": false,
+      "variant": {
+        "name": "disabled",
+        "enabled": false,
+        "feature_enabled": true
+      }
+    },
+    {
+      "name": "new-checkout-flow",
+      "enabled": true,
+      "impressionData": true,
+      "variant": {
+        "name": "blue_group",
+        "enabled": true,
+        "feature_enabled": true,
+        "payload": {
+          "type": "json",
+          "value": "{\"color\": \"blue\", \"cta\": \"Buy now\"}"
+        }
+      }
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/frontend
+
+Same as `GET /api/frontend` but accepts the evaluation context in the request body. Use this variant when context values are too large for query parameters or when you need to avoid logging sensitive values in server access logs.
+
+### Request body
+
+<ParamField body="context" type="object">
+  The Unleash evaluation context.
+
+  <Expandable title="context properties">
+    <ParamField body="context.userId" type="string">
+      The current user's identifier.
+    </ParamField>
+    <ParamField body="context.sessionId" type="string">
+      An identifier for the current session.
+    </ParamField>
+    <ParamField body="context.remoteAddress" type="string">
+      The client's IP address.
+    </ParamField>
+    <ParamField body="context.appName" type="string">
+      The application name.
+    </ParamField>
+    <ParamField body="context.currentTime" type="string">
+      Override the current time. RFC-3339 format.
+    </ParamField>
+    <ParamField body="context.properties" type="object">
+      Map of custom context field names to string values.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/frontend \
+  --header 'Authorization: your-frontend-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "context": {
+      "userId": "user-123",
+      "sessionId": "sess-abc-def",
+      "remoteAddress": "192.168.1.100",
+      "properties": {
+        "tenantId": "acme-corp",
+        "plan": "enterprise"
+      }
+    }
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "toggles": [
+    {
+      "name": "enterprise-dashboard",
+      "enabled": true,
+      "impressionData": false,
+      "variant": {
+        "name": "disabled",
+        "enabled": false,
+        "feature_enabled": true
+      }
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/frontend/client/metrics
+
+Reports usage metrics from a frontend SDK instance. Use this endpoint to tell Unleash how many times each flag was evaluated to enabled or disabled, and how often each variant was displayed.
+
+Metrics are accumulated in time buckets (typically one hour). Rate limiting applies: the server enforces a configurable maximum requests-per-minute per token.
+
+### Request body
+
+<ParamField body="appName" type="string" required>
+  The application name, matching what was sent during registration.
+</ParamField>
+
+<ParamField body="instanceId" type="string">
+  The unique instance identifier.
+</ParamField>
+
+<ParamField body="bucket" type="object" required>
+  The metrics bucket.
+
+  <Expandable title="bucket properties" defaultOpen>
+    <ParamField body="bucket.start" type="string" required>
+      Start of the measurement window. ISO-8601 datetime string.
+    </ParamField>
+    <ParamField body="bucket.stop" type="string" required>
+      End of the measurement window. ISO-8601 datetime string.
+    </ParamField>
+    <ParamField body="bucket.toggles" type="object" required>
+      Map of flag names to evaluation counts. Each key is a flag name; the value is an object with `yes` (enabled count), `no` (disabled count), and optionally a `variants` map.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/frontend/client/metrics \
+  --header 'Authorization: your-frontend-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "appName": "my-react-app",
+    "instanceId": "browser-tab-xyz",
+    "bucket": {
+      "start": "2024-01-15T10:00:00.000Z",
+      "stop": "2024-01-15T11:00:00.000Z",
+      "toggles": {
+        "new-checkout-flow": {
+          "yes": 150,
+          "no": 50,
+          "variants": {
+            "blue_group": 90,
+            "red_group": 60
+          }
+        },
+        "disable-comments": {
+          "yes": 200,
+          "no": 0
+        }
+      }
+    }
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/frontend/client/register
+
+Registers a frontend SDK instance. This endpoint currently accepts the request and returns `200 OK` but does not persist frontend client registrations — it exists for compatibility with SDKs that expect this endpoint to be present.
+
+### Request body
+
+<ParamField body="appName" type="string" required>
+  The application name.
+</ParamField>
+
+<ParamField body="instanceId" type="string">
+  A unique identifier for this instance.
+</ParamField>
+
+<ParamField body="sdkVersion" type="string">
+  SDK version string. Example: `unleash-proxy-client-js:2.0.0`.
+</ParamField>
+
+<ParamField body="strategies" type="string[]" required>
+  Strategy names known to the SDK.
+</ParamField>
+
+<ParamField body="started" type="string | number" required>
+  When the SDK started.
+</ParamField>
+
+<ParamField body="interval" type="number" required>
+  How often the SDK polls for updates, in milliseconds.
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/frontend/client/register \
+  --header 'Authorization: your-frontend-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "appName": "my-react-app",
+    "instanceId": "browser-tab-xyz",
+    "sdkVersion": "unleash-proxy-client-js:2.0.0",
+    "strategies": ["default"],
+    "started": "2024-01-15T10:00:00.000Z",
+    "interval": 30000
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## Differences from the client API
+
+| | Frontend API (`/api/frontend`) | Client API (`/api/client/features`) |
+|---|---|---|
+| Token type | `FRONTEND` | `CLIENT` |
+| Evaluation | Server-side | Client-side (SDK evaluates locally) |
+| Response includes | Only enabled flags with resolved variants | All flags with full strategy configuration |
+| Context source | Query params or request body | Not required — SDKs evaluate per-request |
+| Safe for browsers | Yes | No — exposes internal rollout config |
+| Caching | `Cache-control: no-cache` | ETag-based conditional requests |

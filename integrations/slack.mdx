@@ -1,0 +1,193 @@
+---
+title: "Slack Integration"
+description: "Send Unleash feature flag event notifications to Slack channels using an incoming webhook URL or the official App for Slack."
+---
+
+Unleash ships two distinct Slack integrations:
+
+- **Slack** (webhook-based) — posts messages via a Slack incoming webhook URL. Simple to set up but limited to the channels and formatting that Slack's Incoming Webhooks support. **This integration is deprecated.** Slack recommends using their newer App platform instead.
+- **App for Slack** — uses the official Unleash Slack App and an OAuth access token to post rich block-based messages. Supports a broader set of events and is the recommended choice for new setups.
+
+<Warning>
+  The original **Slack** (webhook) integration is deprecated. New integrations should use the **App for Slack** instead.
+</Warning>
+
+---
+
+## App for Slack (recommended)
+
+### What it does
+
+The App for Slack posts structured messages to the channels you specify whenever an Unleash event fires. Messages include a **"Open in Unleash"** button that deep-links directly to the affected flag.
+
+Channels can be configured globally in the integration settings, or on a per-flag basis by adding `slack` tags to individual feature flags (for example, the tag `slack:general` sends notifications about that flag to the `#general` channel).
+
+<Note>
+  The Unleash Slack App has access to public channels by default. To post to a private channel, you must first invite the bot to that channel from within Slack.
+</Note>
+
+### Prerequisites
+
+- A Slack workspace where you have permission to install apps.
+- An access token obtained by installing the Unleash App for Slack.
+
+### Setup
+
+<Steps>
+  <Step title="Install the Unleash App for Slack">
+    Go to [https://app-for-slack.getunleash.io/install](https://app-for-slack.getunleash.io/install) and follow the prompts to add the app to your Slack workspace. After installation Slack will display an **access token** — copy it.
+  </Step>
+  <Step title="Open Integration settings">
+    In Unleash, navigate to **Settings → Integrations** and click **Add integration**.
+  </Step>
+  <Step title="Select App for Slack">
+    Choose **App for Slack** from the provider list.
+  </Step>
+  <Step title="Paste the access token">
+    Enter the access token you copied in step 1 into the **Access token** field.
+  </Step>
+  <Step title="Configure default channels">
+    In the **Channels** field, enter a comma-separated list of channel names that should always receive notifications, for example `general, releases, feature-flags`.
+  </Step>
+  <Step title="Select events and scope">
+    Choose which events trigger notifications and optionally restrict the integration to specific projects or environments.
+  </Step>
+  <Step title="Save">
+    Click **Create integration**. Unleash will start posting to Slack immediately.
+  </Step>
+</Steps>
+
+### Configuration reference
+
+<ParamField body="accessToken" type="string" required>
+  The OAuth access token for the Unleash Slack App. Obtained by installing the app at `https://app-for-slack.getunleash.io/install`. This value is stored encrypted and is never returned in plain text by the API.
+</ParamField>
+
+<ParamField body="defaultChannels" type="string">
+  A comma-separated list of Slack channel names that receive all configured events, regardless of whether the flag has a `slack` tag. Example: `general, deployments`. Channels specified via `slack` tags on individual flags are added on top of this list.
+</ParamField>
+
+### Supported events
+
+The App for Slack supports a broader event set than the legacy webhook integration, including change request and administrative events:
+
+**Feature flag events:** `feature-created`, `feature-archived`, `feature-revived`, `feature-deleted`, `feature-metadata-updated`, `feature-project-change`, `feature-tagged`, `feature-untagged`, `feature-environment-enabled`, `feature-environment-disabled`, `feature-environment-variants-updated`, `feature-strategy-add`, `feature-strategy-update`, `feature-strategy-remove`, `feature-stale-on`, `feature-stale-off`, `feature-potentially-stale-on`
+
+**Change request events:** `change-request-created`, `change-request-sent-to-review`, `change-request-approval-added`, `change-request-approved`, `change-request-rejected`, `change-request-applied`, `change-request-cancelled`, `change-request-discarded`, `change-request-scheduled`, `change-request-scheduled-application-success`, `change-request-scheduled-application-failure`, `change-request-schedule-suspended`, `change-added`, `change-discarded`, `change-edited`
+
+**Administrative events:** `addon-config-created`, `addon-config-updated`, `addon-config-deleted`, `api-token-created`, `api-token-deleted`, `context-field-created`, `context-field-updated`, `context-field-deleted`, `project-created`, `project-archived`, `project-deleted`, `segment-created`, `segment-updated`, `segment-deleted`, `group-created`, `group-updated`, `group-deleted`, `user-created`, `user-updated`, `user-deleted`, `service-account-created`, `service-account-updated`, `service-account-deleted`, `banner-created`, `banner-updated`, `banner-deleted`
+
+**Release plan events:** `release-plan-progressions-paused`, `release-plan-progressions-resumed`
+
+### Routing notifications with slack tags
+
+You can route notifications for a specific flag to a particular channel by adding a `slack` tag to the flag:
+
+1. Open the flag in Unleash.
+2. Go to **Tags** and add a tag with type `slack` and value equal to the channel name, for example `slack:deploys`.
+3. Unleash will post events for that flag to `#deploys` in addition to any channels configured in the integration.
+
+---
+
+## Slack (webhook, deprecated)
+
+<Warning>
+  This integration is deprecated. Use the **App for Slack** described above for new setups.
+</Warning>
+
+### What it does
+
+The legacy Slack integration POSTs a JSON payload to a Slack Incoming Webhook URL whenever a selected feature flag event fires. The message text is formatted in Markdown and includes an **"Open in Unleash"** button attachment.
+
+Messages are limited to 3000 characters; longer messages are trimmed automatically.
+
+### Prerequisites
+
+- A [Slack Incoming Webhook URL](https://api.slack.com/messaging/webhooks) for your workspace.
+
+### Setup
+
+<Steps>
+  <Step title="Create a Slack Incoming Webhook">
+    In your Slack workspace, create an Incoming Webhook and copy the webhook URL. It will look like `https://hooks.slack.com/services/T.../B.../...`.
+  </Step>
+  <Step title="Open Integration settings">
+    In Unleash, navigate to **Settings → Integrations** and click **Add integration**.
+  </Step>
+  <Step title="Select Slack">
+    Choose **Slack** from the provider list.
+  </Step>
+  <Step title="Configure the integration">
+    Fill in the fields described in the configuration reference below.
+  </Step>
+  <Step title="Select events and scope">
+    Choose which events trigger notifications and optionally restrict the integration to specific projects or environments.
+  </Step>
+  <Step title="Save">
+    Click **Create integration**.
+  </Step>
+</Steps>
+
+### Configuration reference
+
+<ParamField body="url" type="string" required>
+  The full Slack Incoming Webhook URL. Example: `https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX`. This value is stored encrypted.
+</ParamField>
+
+<ParamField body="defaultChannel" type="string" required>
+  The Slack channel to post to when a flag does not have a `slack` tag specifying a channel. Do not include the `#` prefix — Unleash adds it automatically. Example: `feature-flags`.
+</ParamField>
+
+<ParamField body="username" type="string">
+  The display name the bot uses when posting messages. Defaults to `Unleash`.
+</ParamField>
+
+<ParamField body="emojiIcon" type="string">
+  The emoji to use as the bot's avatar icon. Must be a valid Slack emoji string. Defaults to `:unleash:`.
+</ParamField>
+
+<ParamField body="customHeaders" type="string">
+  A JSON object of extra HTTP headers to include in the webhook request. Useful when the webhook endpoint sits behind a proxy that requires an authentication header. Both keys and values must be strings. Example:
+
+  ```json
+  {
+    "ISTIO_USER_KEY": "hunter2",
+    "SOME_OTHER_HEADER": "value"
+  }
+  ```
+</ParamField>
+
+### Supported events
+
+`feature-created`, `feature-updated`, `feature-archived`, `feature-revived`, `feature-metadata-updated`, `feature-project-change`, `feature-variants-updated`, `feature-environment-enabled`, `feature-environment-disabled`, `feature-strategy-add`, `feature-strategy-update`, `feature-strategy-remove`, `feature-stale-on`, `feature-stale-off`, `feature-potentially-stale-on`, `release-plan-progressions-paused`, `release-plan-progressions-resumed`
+
+### Example Slack message
+
+Below is representative payload that Unleash sends to the Slack Incoming Webhook URL:
+
+```json
+{
+  "username": "Unleash",
+  "icon_emoji": ":unleash:",
+  "text": "*[project/my-flag]* feature-environment-enabled by user@example.com",
+  "channel": "#feature-flags",
+  "attachments": [
+    {
+      "actions": [
+        {
+          "name": "featureToggle",
+          "text": "Open in Unleash",
+          "type": "button",
+          "value": "featureToggle",
+          "style": "primary",
+          "url": "https://unleash.example.com/projects/my-project/features/my-flag"
+        }
+      ]
+    }
+  ]
+}
+```
+
+<Tip>
+  To route messages for a specific flag to a different channel, add a tag of type `slack` to the flag with the target channel name as the value (for example, `slack:releases`). Unleash will post to that channel instead of — or in addition to — the default channel.
+</Tip>

@@ -1,0 +1,137 @@
+---
+title: "Integrations Overview"
+description: "Connect Unleash to your existing tools and services. Integrations (also called addons) let Unleash post real-time notifications to external systems whenever feature flag events occur."
+---
+
+Unleash integrations — also referred to as **addons** internally — allow you to subscribe to feature flag lifecycle events and forward them to third-party services. When a configured event fires, Unleash performs an HTTP POST to the target service with a structured payload describing what changed.
+
+Each integration can be scoped to specific **projects** and **environments**, so you can, for example, send only production events to a dedicated Slack channel.
+
+## Available integrations
+
+<CardGroup cols={2}>
+  <Card title="Slack" icon="slack" href="/integrations/slack">
+    Post feature flag updates to Slack channels via an incoming webhook URL.
+  </Card>
+  <Card title="App for Slack" icon="slack" href="/integrations/slack">
+    The newer Slack integration using the official Unleash Slack App with OAuth access tokens and richer block-based messages.
+  </Card>
+  <Card title="Datadog" icon="dog" href="/integrations/datadog">
+    Send feature flag change events to the Datadog Events API so they appear on your dashboards and monitors.
+  </Card>
+  <Card title="Microsoft Teams" icon="microsoft" href="#">
+    Post updates to a Microsoft Teams channel via an incoming webhook URL.
+  </Card>
+  <Card title="New Relic" icon="chart-line" href="#">
+    Forward feature flag events to the New Relic Insights Event API for correlation with application metrics.
+  </Card>
+  <Card title="Webhook" icon="webhook" href="/integrations/webhooks">
+    Send a raw HTTP POST to any URL — the generic integration for custom receivers and internal tooling.
+  </Card>
+</CardGroup>
+
+## Events that trigger integrations
+
+Every integration subscribes to one or more of the following event types. You choose which events to listen for when configuring an integration instance.
+
+### Feature flag events
+
+| Event | Description |
+|---|---|
+| `feature-created` | A new feature flag was created. |
+| `feature-updated` | A flag's configuration was updated. |
+| `feature-archived` | A flag was archived. |
+| `feature-revived` | An archived flag was restored. |
+| `feature-deleted` | A flag was permanently deleted. |
+| `feature-metadata-updated` | The flag's description, type, or other metadata changed. |
+| `feature-project-change` | The flag was moved to a different project. |
+| `feature-tagged` | A tag was added to the flag. |
+| `feature-untagged` | A tag was removed from the flag. |
+| `feature-completed` | The flag was marked as completed. |
+
+### Stale flag events
+
+| Event | Description |
+|---|---|
+| `feature-stale-on` | A flag was manually marked as stale. |
+| `feature-stale-off` | A flag's stale mark was removed. |
+| `feature-potentially-stale-on` | Unleash detected that a flag may be stale based on its expected lifetime. |
+
+### Environment events
+
+| Event | Description |
+|---|---|
+| `feature-environment-enabled` | A flag was enabled in a specific environment. |
+| `feature-environment-disabled` | A flag was disabled in a specific environment. |
+| `feature-environment-variants-updated` | Variants for a flag in an environment were changed. |
+| `feature-variants-updated` | A flag's variants were updated. |
+
+### Strategy events
+
+| Event | Description |
+|---|---|
+| `feature-strategy-add` | A new rollout strategy was added to a flag. |
+| `feature-strategy-update` | An existing strategy was updated. |
+| `feature-strategy-remove` | A strategy was removed from a flag. |
+
+### Change request events
+
+| Event | Description |
+|---|---|
+| `change-request-created` | A new change request was opened. |
+| `change-request-sent-to-review` | A change request was submitted for review. |
+| `change-request-approval-added` | An approver approved the change request. |
+| `change-request-approved` | The change request reached the required approval threshold. |
+| `change-request-rejected` | The change request was rejected. |
+| `change-request-applied` | The changes in the request were applied to a flag. |
+| `change-request-cancelled` | A change request was cancelled. |
+| `change-request-discarded` | A change request was discarded. |
+| `change-request-scheduled` | A change request was scheduled for future application. |
+| `change-request-scheduled-application-success` | A scheduled change request was applied successfully. |
+| `change-request-scheduled-application-failure` | A scheduled change request failed to apply. |
+| `change-request-schedule-suspended` | A scheduled application was suspended. |
+| `change-added` | A change was added to an open change request. |
+| `change-discarded` | A change within a request was discarded. |
+| `change-edited` | A change within a request was edited. |
+
+### Release plan events
+
+| Event | Description |
+|---|---|
+| `release-plan-progressions-paused` | Automatic progressions for a release plan were paused. |
+| `release-plan-progressions-resumed` | Automatic progressions for a release plan were resumed. |
+
+## Scoping an integration
+
+When creating or editing an integration you can restrict which events it processes:
+
+- **Projects** — leave empty to receive events from all projects, or select one or more specific projects.
+- **Environments** — leave empty to receive events from all environments, or select specific ones such as `production`.
+- **Event types** — choose exactly which of the events listed above should trigger a notification.
+
+## Adding an integration
+
+<Steps>
+  <Step title="Open Integration settings">
+    In the Unleash UI, navigate to **Settings → Integrations**.
+  </Step>
+  <Step title="Choose a provider">
+    Click **Add integration** and select the provider you want to configure (for example, Slack or Webhook).
+  </Step>
+  <Step title="Fill in the configuration">
+    Each provider has its own required and optional fields. Refer to the individual integration pages linked above for field-by-field details.
+  </Step>
+  <Step title="Select events">
+    Choose which event types should trigger this integration. You can select all events or a targeted subset.
+  </Step>
+  <Step title="Scope to projects and environments (optional)">
+    If you want the integration to fire only for certain projects or environments, configure those filters. Leaving the fields empty subscribes to all projects and environments.
+  </Step>
+  <Step title="Save">
+    Click **Save** (or **Create**). Unleash will begin forwarding matching events immediately.
+  </Step>
+</Steps>
+
+<Note>
+  Unleash records each integration event dispatch — including the HTTP status code returned by the destination — in the integration event log. You can view this log on the integration detail page under **Settings → Integrations**.
+</Note>

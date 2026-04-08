@@ -1,0 +1,157 @@
+---
+title: "Datadog Integration"
+description: "Forward Unleash feature flag change events to the Datadog Events API so they appear on dashboards and correlate with application metrics."
+---
+
+The Datadog integration posts an event to the [Datadog Events API](https://docs.datadoghq.com/api/latest/events/) every time a feature flag changes in Unleash. Events show up in the **Event Stream** and can be overlaid on Datadog dashboards and monitors, making it easy to correlate feature flag rollouts with changes in application metrics, error rates, or latency.
+
+## What it does
+
+When a selected flag event fires, Unleash sends an HTTP POST to `https://api.datadoghq.com/api/v1/events` (or a custom URL for non-US1 regions) with a JSON body that contains:
+
+- **title** — `"Unleash notification update"`
+- **text** — a Markdown-formatted description of the event (or a custom Mustache template)
+- **tags** — any Unleash tags attached to the flag, forwarded as `type:value` strings
+- **source_type_name** — optional, configurable field for filtering in Datadog
+
+## Prerequisites
+
+- A [Datadog API key](https://app.datadoghq.com/organization-settings/api-keys) with permission to submit events.
+- If your Datadog account is in the EU region, the EU Events API endpoint (`https://api.datadoghq.eu/api/v1/events`).
+
+## Setup
+
+<Steps>
+  <Step title="Get your Datadog API key">
+    In Datadog, go to **Organization Settings → API Keys** and copy an existing key or create a new one.
+  </Step>
+  <Step title="Open Integration settings in Unleash">
+    Navigate to **Settings → Integrations** and click **Add integration**.
+  </Step>
+  <Step title="Select Datadog">
+    Choose **Datadog** from the provider list.
+  </Step>
+  <Step title="Configure the integration">
+    Fill in the fields described in the configuration reference below. The only required field is **Datadog API key**.
+  </Step>
+  <Step title="Select events and scope">
+    Choose which feature flag events should be forwarded. You can also restrict the integration to specific Unleash projects or environments.
+  </Step>
+  <Step title="Save">
+    Click **Create integration**. Unleash will start posting events to Datadog immediately.
+  </Step>
+</Steps>
+
+## Configuration reference
+
+<ParamField body="apiKey" type="string" required>
+  Your Datadog API key. This is sent as the `DD-API-KEY` HTTP header on every request and is stored encrypted in Unleash. Example: `j96c23b0f12a6b3434a8d710110bd862`.
+</ParamField>
+
+<ParamField body="url" type="string">
+  The Datadog Events API endpoint. Defaults to `https://api.datadoghq.com/api/v1/events`. Change this if your Datadog account is on a regional site:
+
+  | Site | URL |
+  |---|---|
+  | US1 (default) | `https://api.datadoghq.com/api/v1/events` |
+  | EU | `https://api.datadoghq.eu/api/v1/events` |
+  | US3 | `https://us3.datadoghq.com/api/v1/events` |
+  | US5 | `https://us5.datadoghq.com/api/v1/events` |
+</ParamField>
+
+<ParamField body="sourceTypeName" type="string">
+  Optional value for the `source_type_name` field in the Datadog event payload. This controls which integration logo appears on the event in Datadog. Valid values are listed in the [Datadog source attribute reference](https://docs.datadoghq.com/integrations/faq/list-of-api-source-attribute-value/). Leave blank to omit the field.
+</ParamField>
+
+<ParamField body="bodyTemplate" type="string">
+  A [Mustache](https://mustache.github.io/) template for the event `text` field. When omitted, Unleash sends a Markdown-formatted string wrapped in `%%% ... %%%` (Datadog's Markdown delimiter). Use this field to send a custom payload. The template context exposes an `event` object with the full Unleash event.
+
+  Example:
+  ```json
+  {
+    "event": "{{event.type}}",
+    "createdBy": "{{event.createdBy}}",
+    "featureToggle": "{{event.data.name}}",
+    "timestamp": "{{event.data.createdAt}}"
+  }
+  ```
+</ParamField>
+
+<ParamField body="customHeaders" type="string">
+  A JSON object of additional HTTP headers to include in every request. Both keys and values must be strings. Useful for routing through proxies or for custom authentication schemes.
+
+  ```json
+  {
+    "SOME_CUSTOM_HTTP_HEADER": "SOME_VALUE"
+  }
+  ```
+</ParamField>
+
+## Supported events
+
+The Datadog integration triggers on the following events:
+
+| Event | Meaning |
+|---|---|
+| `feature-created` | A new flag was created |
+| `feature-updated` | A flag's configuration changed |
+| `feature-archived` | A flag was archived |
+| `feature-revived` | An archived flag was restored |
+| `feature-metadata-updated` | Description, type, or other metadata changed |
+| `feature-project-change` | The flag was moved to a different project |
+| `feature-environment-enabled` | A flag was enabled in an environment |
+| `feature-environment-disabled` | A flag was disabled in an environment |
+| `feature-environment-variants-updated` | Variants for an environment were updated |
+| `feature-variants-updated` | A flag's variants were updated |
+| `feature-strategy-add` | A rollout strategy was added |
+| `feature-strategy-update` | A rollout strategy was updated |
+| `feature-strategy-remove` | A rollout strategy was removed |
+| `feature-stale-on` | A flag was marked stale |
+| `feature-stale-off` | A flag's stale mark was removed |
+| `feature-potentially-stale-on` | Unleash detected a potentially stale flag |
+
+## How it appears in Datadog
+
+Events posted by Unleash appear in the [Datadog Event Stream](https://app.datadoghq.com/event/stream) with:
+
+- **Title:** `Unleash notification update`
+- **Text:** a Markdown description of what changed (or your custom template output)
+- **Tags:** any Unleash tags from the flag, formatted as `type:value` (for example, `team:backend`)
+
+You can filter the event stream by source or by tags, and overlay events on dashboard graphs using the **Events** overlay feature in Datadog.
+
+## Tag forwarding
+
+Any tags you attach to a feature flag in Unleash are automatically forwarded to Datadog as event tags, using the format `type:value`. For example, the Unleash tag `datadog:checkout` becomes the Datadog tag `datadog:checkout`.
+
+This lets you filter Datadog events by team, service, or any other dimension you track with Unleash tags.
+
+## Default event body
+
+When no `bodyTemplate` is configured, Unleash wraps its Markdown event description in Datadog's Markdown block delimiter:
+
+```
+%%% 
+ *[my-project/my-flag]* feature-environment-enabled by user@example.com
+  in environment **production**
+ %%% 
+```
+
+The `%%%` delimiters tell Datadog to render the content as Markdown in the Event Stream.
+
+## Custom body template example
+
+To post a structured JSON payload instead of Markdown, configure a `bodyTemplate`:
+
+```json
+{
+  "event": "{{event.type}}",
+  "createdBy": "{{event.createdBy}}",
+  "featureToggle": "{{event.data.name}}",
+  "timestamp": "{{event.data.createdAt}}"
+}
+```
+
+<Note>
+  The `bodyTemplate` replaces only the `text` field in the Datadog event. The `title`, `tags`, and `source_type_name` fields are always set by Unleash regardless of the template.
+</Note>

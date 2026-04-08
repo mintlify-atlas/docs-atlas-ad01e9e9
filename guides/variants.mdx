@@ -1,0 +1,311 @@
+---
+title: Variants
+description: Use variants to run A/B tests, multivariate experiments, and return feature payloads to your SDK clients, including how weights, overrides, and strategy variants work.
+---
+
+Variants extend a feature flag from a binary on/off into a multi-valued response. Instead of only knowing that a flag is enabled, your SDK can also learn _which variation_ the current user should receive and what payload to use.
+
+## What variants are
+
+A variant is a named bucket assigned to a user when a feature flag evaluates to `true`. Each variant can carry an optional payload — an arbitrary value your application uses to customize behavior.
+
+Common use cases:
+
+- **A/B testing** — Two variants (`control`, `treatment`) each with equal weight. Measure which performs better.
+- **Multivariate experiments** — Three or more variants testing different designs, copy, or algorithms.
+- **Feature payloads** — A single variant carrying JSON configuration (e.g., a theme color, timeout value, or API endpoint URL) without requiring a code deployment.
+
+There are two kinds of variants in Unleash:
+
+| Kind | Scope | Precedence |
+|---|---|---|
+| **Flag-level variants** | Defined on the feature flag and shared across all strategies in an environment | Lower |
+| **Strategy variants** | Defined directly on an activation strategy | Higher — takes precedence over flag-level variants |
+
+## Creating flag-level variants
+
+<Steps>
+  <Step title="Open a feature flag">
+    Navigate to the flag's detail page and select the **Variants** tab.
+  </Step>
+  <Step title="Add a variant">
+    Click **Add variant**. Provide:
+
+    - **Name** — A unique name within this flag (e.g., `control`, `blue`, `large-button`). The name is what `getVariant()` returns.
+    - **Weight** — How likely any given user is to receive this variant, expressed in per-mille (0–1000). The total weight of all variants must sum to exactly `1000`.
+    - **Weight type** — `variable` or `fix`:
+      - `variable` — Unleash automatically adjusts this variant's weight so that all variants sum to 1000.
+      - `fix` — This variant gets exactly the weight you specify. At least one variant must be `variable` to absorb the remainder.
+    - **Payload** — Optional data attached to the variant.
+    - **Stickiness** — Which context field determines consistent assignment (same options as gradual rollout stickiness).
+  </Step>
+  <Step title="Configure a payload (optional)">
+    Select a payload type and enter the value:
+
+    | Payload type | Description | Example value |
+    |---|---|---|
+    | `string` | Plain text | `"large"` |
+    | `number` | Numeric value stored as a string | `"42"` |
+    | `json` | JSON object or array | `{"color":"red","size":14}` |
+    | `csv` | Comma-separated list | `"a,b,c"` |
+  </Step>
+  <Step title="Save variants">
+    Click **Save variants**. Variants are immediately active in the environment for any user who receives the flag as enabled.
+  </Step>
+</Steps>
+
+## How weights work
+
+Weights are expressed in **per-mille** — thousandths, not percent. The valid range for a single variant is `0` to `1000`. All variants together must sum to exactly `1000`.
+
+**Example — 50/50 A/B test:**
+
+| Variant | Weight | Weight type |
+|---|---|---|
+| `control` | 500 | `variable` |
+| `treatment` | 500 | `variable` |
+
+**Example — 80/10/10 multivariate:**
+
+| Variant | Weight | Weight type |
+|---|---|---|
+| `control` | 800 | `fix` |
+| `variation-a` | 100 | `fix` |
+| `variation-b` | 100 | `variable` |
+
+With `fix` variants summing to 900, the `variable` variant absorbs the remaining 100.
+
+<Note>
+Unleash validates that variant weights sum to exactly 1000 on save. If they do not, the save will fail.
+</Note>
+
+## Override rules
+
+Overrides let you force specific users into a specific variant, bypassing the weight-based distribution. This is useful for internal testing — you can guarantee your QA team always sees a specific variant regardless of their hash bucket.
+
+An override specifies:
+- **Context name** — The context field to match on (e.g., `userId`).
+- **Values** — The list of values that should be forced into this variant (e.g., specific user IDs).
+
+**Example:** Force users `alice` and `bob` into the `treatment` variant:
+
+```json
+{
+  "name": "treatment",
+  "weight": 500,
+  "weightType": "variable",
+  "overrides": [
+    {
+      "contextName": "userId",
+      "values": ["alice", "bob"]
+    }
+  ]
+}
+```
+
+Overrides take precedence over the weight distribution. If a user matches an override rule, they receive that variant unconditionally.
+
+## Strategy variants
+
+Strategy variants are defined on an individual activation strategy rather than on the flag itself. They allow different strategies within the same flag to return different variant values.
+
+**Key properties:**
+
+```typescript
+{
+  name: string;           // Variant name
+  weight: number;         // 0–1000 (per-mille)
+  weightType: 'variable' | 'fix';
+  stickiness: string;     // Context field for consistent assignment
+  payload?: {
+    type: 'json' | 'csv' | 'string' | 'number';
+    value: string;
+  };
+}
+```
+
+Strategy variants **take precedence** over flag-level variants. If a user matches a strategy that has variants defined, the SDK returns a strategy variant, ignoring any flag-level variants.
+
+<Warning>
+Strategy variants are experimental and the API may change in future versions. They are stable in Unleash v8+. Do not depend on the exact API shape in v7 and earlier.
+</Warning>
+
+## Getting variant values in SDK code
+
+All Unleash SDKs provide a `getVariant()` method that returns the assigned variant object for a given flag and context.
+
+<Tabs>
+  <Tab title="JavaScript (Node.js)">
+    ```javascript
+    import { initialize } from 'unleash-client';
+
+    const unleash = initialize({
+      url: 'https://your-unleash.example.com/api',
+      appName: 'my-app',
+      customHeaders: { Authorization: 'YOUR_SERVER_SIDE_API_TOKEN' },
+    });
+
+    unleash.on('synchronized', () => {
+      const context = { userId: 'user-123' };
+
+      // Check if enabled AND get the variant in one call
+      const variant = unleash.getVariant('homepage-hero', context);
+
+      if (variant.enabled) {
+        // variant.name is the assigned variant name
+        // variant.payload is the attached payload (if any)
+        if (variant.name === 'large-cta') {
+          renderLargeHero();
+        } else if (variant.name === 'small-cta') {
+          renderSmallHero();
+        }
+      } else {
+        // Flag is disabled for this user, or no variant assigned
+        renderDefaultHero();
+      }
+
+      // Using a JSON payload
+      const configVariant = unleash.getVariant('feature-config', context);
+      if (configVariant.enabled && configVariant.payload?.type === 'json') {
+        const config = JSON.parse(configVariant.payload.value);
+        applyConfig(config); // e.g., { "timeout": 5000, "theme": "dark" }
+      }
+    });
+    ```
+  </Tab>
+  <Tab title="Python">
+    ```python
+    from UnleashClient import UnleashClient
+
+    client = UnleashClient(
+        url="https://your-unleash.example.com/api",
+        app_name="my-app",
+        custom_headers={"Authorization": "YOUR_SERVER_SIDE_API_TOKEN"},
+    )
+    client.initialize_client()
+
+    context = {"userId": "user-123"}
+
+    # getVariant returns a dict with 'name', 'enabled', and 'payload' keys
+    variant = client.get_variant("homepage-hero", context)
+
+    if variant["enabled"]:
+        if variant["name"] == "large-cta":
+            render_large_hero()
+        elif variant["name"] == "small-cta":
+            render_small_hero()
+    else:
+        render_default_hero()
+
+    # JSON payload
+    config_variant = client.get_variant("feature-config", context)
+    if config_variant["enabled"] and config_variant.get("payload", {}).get("type") == "json":
+        import json
+        config = json.loads(config_variant["payload"]["value"])
+        apply_config(config)
+    ```
+  </Tab>
+  <Tab title="Java">
+    ```java
+    UnleashContext context = UnleashContext.builder()
+        .userId("user-123")
+        .build();
+
+    Variant variant = unleash.getVariant("homepage-hero", context);
+
+    if (variant.isEnabled()) {
+        switch (variant.getName()) {
+            case "large-cta":
+                renderLargeHero();
+                break;
+            case "small-cta":
+                renderSmallHero();
+                break;
+        }
+    } else {
+        renderDefaultHero();
+    }
+
+    // JSON payload
+    Variant configVariant = unleash.getVariant("feature-config", context);
+    if (configVariant.isEnabled() && configVariant.getPayload().isPresent()) {
+        Payload payload = configVariant.getPayload().get();
+        if ("json".equals(payload.getType())) {
+            MyConfig config = objectMapper.readValue(payload.getValue(), MyConfig.class);
+            applyConfig(config);
+        }
+    }
+    ```
+  </Tab>
+  <Tab title="Go">
+    ```go
+    import unleash "github.com/Unleash/unleash-client-go/v3"
+
+    ctx := unleash.NewContext(unleash.WithUserId("user-123"))
+
+    variant := unleash.GetVariant("homepage-hero", unleash.WithContext(ctx))
+
+    if variant.Enabled {
+        switch variant.Name {
+        case "large-cta":
+            renderLargeHero()
+        case "small-cta":
+            renderSmallHero()
+        }
+    } else {
+        renderDefaultHero()
+    }
+
+    // JSON payload
+    configVariant := unleash.GetVariant("feature-config", unleash.WithContext(ctx))
+    if configVariant.Enabled && configVariant.Payload != nil && configVariant.Payload.Type == "json" {
+        var config MyConfig
+        json.Unmarshal([]byte(configVariant.Payload.Value), &config)
+        applyConfig(config)
+    }
+    ```
+  </Tab>
+</Tabs>
+
+### The variant object
+
+`getVariant()` always returns a variant object. When the flag is disabled or the user falls outside all strategy audiences, the SDK returns a **disabled variant**:
+
+```json
+{
+  "name": "disabled",
+  "enabled": false,
+  "payload": null
+}
+```
+
+Always check `variant.enabled` before using `variant.name` or `variant.payload`.
+
+## Using JSON payload for remote configuration
+
+Variants with a `json` payload act as lightweight remote configuration. Instead of shipping separate flags for every configuration value, a single flag with a JSON payload can carry a complete configuration object.
+
+**Example: theming configuration**
+
+Variant `dark-mode` with payload:
+```json
+{ "type": "json", "value": "{\"theme\":\"dark\",\"primaryColor\":\"#1a1a2e\",\"fontSize\":16}" }
+```
+
+Variant `light-mode` with payload:
+```json
+{ "type": "json", "value": "{\"theme\":\"light\",\"primaryColor\":\"#ffffff\",\"fontSize\":14}" }
+```
+
+```javascript
+const variant = unleash.getVariant('ui-theme', { userId: currentUser.id });
+
+if (variant.enabled && variant.payload?.type === 'json') {
+  const themeConfig = JSON.parse(variant.payload.value);
+  applyTheme(themeConfig.theme, themeConfig.primaryColor, themeConfig.fontSize);
+}
+```
+
+<Tip>
+Keep JSON payloads small. Payloads are served to all connected SDK instances on every bootstrap and poll. Large payloads increase bandwidth and latency.
+</Tip>

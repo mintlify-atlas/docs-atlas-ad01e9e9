@@ -1,0 +1,177 @@
+---
+title: Managing feature flags
+description: Learn how to create, configure, enable, and archive feature flags in Unleash, including naming conventions, strategies, bulk operations, and search.
+---
+
+Feature flags in Unleash live inside projects. Every flag has a name, a type, and a set of activation strategies that control who sees the feature in each environment.
+
+## Creating a feature flag
+
+<Steps>
+  <Step title="Open your project">
+    Navigate to your project in the Unleash UI. All feature flags are scoped to a project and inherit the project's environments.
+  </Step>
+  <Step title="Click New feature flag">
+    Select **New feature flag** in the top-right corner of the feature list.
+  </Step>
+  <Step title="Fill in the flag details">
+    Provide the required fields:
+
+    - **Name** — A unique, URL-safe identifier across the entire Unleash instance (not just the project). Names are immutable after creation.
+    - **Flag type** — Controls the expected lifecycle and staleness behavior. Choose one of:
+
+      | Type | Use case |
+      |---|---|
+      | `release` | Gradual rollout of a new feature. Default type. |
+      | `experiment` | A/B tests and multivariate experiments. |
+      | `operational` | Short-lived flags for operational control (e.g. circuit breakers). |
+      | `kill-switch` | Long-lived flags used to disable behavior in production. |
+      | `permission` | Feature access control based on user role or attribute. |
+
+    - **Description** — Optional. Describe the purpose of the flag and when it should be cleaned up.
+    - **Impression data** — Enable this to emit impression events to your data warehouse for every evaluation of the flag.
+  </Step>
+  <Step title="Save the flag">
+    Click **Create feature flag**. Unleash automatically connects the flag to every environment configured in your project. The flag starts disabled in all environments.
+  </Step>
+</Steps>
+
+<Note>
+Flag names must be unique across the entire Unleash instance, not just within a project. If you attempt to create a flag with a name that already exists (including archived flags), the creation will fail with a `NameExistsError`.
+</Note>
+
+## Naming conventions
+
+Good flag names make large flag lists manageable. Treat the name as documentation.
+
+**Recommended patterns:**
+
+- `kebab-case` — Lowercase words separated by hyphens: `new-checkout-flow`, `dark-mode-v2`.
+- Include a team or domain prefix when your instance has many teams: `payments-retry-logic`, `auth-sso-google`.
+- Include a ticket or epic reference for traceability: `PLAT-1234-migrate-to-postgres`.
+- Avoid generic names like `test`, `flag1`, or `new-feature` that give no indication of purpose or scope.
+
+**Using naming patterns (project-level enforcement):**
+
+Projects can enforce a naming pattern via a regular expression. When a pattern is set, Unleash validates every new flag name against it and rejects names that do not match. The project settings page lets you configure:
+
+- **Pattern** — A regular expression (e.g., `^[a-z]+-\d{4}-.*`).
+- **Example** — A sample name shown to users to guide them.
+- **Description** — A plain-language explanation of the convention.
+
+## Adding strategies to a flag
+
+A flag without strategies evaluates to `false` for all users. Strategies define the conditions under which the flag returns `true`.
+
+<Steps>
+  <Step title="Select an environment">
+    Open the flag's detail page and click on an environment tab (e.g., **development**, **production**).
+  </Step>
+  <Step title="Add a strategy">
+    Click **Add strategy**. Choose from the built-in strategy types:
+
+    - **Standard** (`default`) — Returns `true` for all users when the flag is enabled.
+    - **Gradual rollout** (`flexibleRollout`) — Returns `true` for a configurable percentage of users with consistent stickiness.
+    - **IPs** (`remoteAddress`) — Returns `true` for a specific list of IP addresses.
+    - **Hostnames** (`applicationHostname`) — Returns `true` for specific hostnames.
+    - **Custom strategy** — Any strategy type defined by your organization.
+
+    To target specific user IDs, use **Gradual rollout** at 100% combined with a `userId` **IN** constraint listing the allowed user IDs.
+  </Step>
+  <Step title="Configure constraints (optional)">
+    Constraints narrow a strategy's audience to users matching specific context field conditions. For example, restrict a gradual rollout to users where `country = US`.
+
+    Each constraint specifies:
+    - A **context field** (e.g., `userId`, `country`, a custom field)
+    - An **operator** (e.g., `IN`, `NOT_IN`, `STR_STARTS_WITH`)
+    - One or more **values**
+  </Step>
+  <Step title="Save the strategy">
+    Click **Save strategy**. Strategies take effect immediately for enabled environments.
+  </Step>
+</Steps>
+
+<Tip>
+A flag can have multiple strategies in a single environment. Unleash evaluates them in order — if any strategy returns `true`, the flag evaluates to `true`. You can reorder strategies by dragging them in the UI.
+</Tip>
+
+<Warning>
+Strategies are environment-specific. A strategy added in **development** does not automatically apply to **production**. Configure each environment independently.
+</Warning>
+
+## Enabling and disabling per environment
+
+Each environment on a flag has an independent enabled/disabled toggle. A flag being "enabled" means the SDK will evaluate its strategies for that environment. A disabled flag always evaluates to `false` regardless of its strategies.
+
+To enable or disable a flag in an environment:
+
+1. Open the flag's detail page.
+2. Find the environment you want to control.
+3. Toggle the environment switch to **on** or **off**.
+
+<Note>
+If a flag has only disabled strategies, Unleash will automatically disable the flag in that environment when you remove or disable its last active strategy.
+</Note>
+
+**Bulk enable/disable** is covered in the [Bulk operations](#bulk-operations) section below.
+
+## Archiving vs deleting flags
+
+Unleash distinguishes between archiving and permanently deleting a flag.
+
+**Archiving:**
+
+- Sets `archived: true` on the flag and records the `archivedAt` timestamp.
+- The flag no longer appears in the active flag list but is retained in the database and audit log.
+- Archived flags can be revived (unarchived). When revived, the flag's lifecycle resets to the `initial` stage.
+- The lifecycle service automatically transitions the flag to the `archived` lifecycle stage when it is archived.
+- Use archiving when the work is done but you want to preserve history.
+
+**Permanent deletion:**
+
+- Permanently removes the flag and all its configuration from the database.
+- Not recoverable.
+- Only available for flags that are already archived.
+- Use deletion to clean up flags you are certain you will never need again.
+
+<Warning>
+You cannot archive a flag that other flags depend on. Unleash will reject the operation with an error listing the dependent flags. Remove the dependency relationship first.
+</Warning>
+
+## Bulk operations
+
+Unleash supports bulk enable, disable, and archive operations on multiple flags at once.
+
+**Bulk enable/disable:**
+
+1. In the project's feature flag list, select the checkboxes next to the flags you want to update.
+2. Click **Enable** or **Disable** in the bulk action toolbar.
+3. Select the environment you want to apply the change to.
+4. Confirm the operation.
+
+Internally, Unleash applies the change to each selected flag individually and respects change request workflows if they are enabled for the project.
+
+**Bulk archive:**
+
+1. Select flags in the list.
+2. Click **Archive** in the bulk action toolbar.
+3. Confirm the operation.
+
+<Warning>
+Bulk archiving will fail if any selected flag has dependent child flags. Review dependencies before performing a bulk archive.
+</Warning>
+
+## Searching and filtering flags
+
+The feature flag list supports several ways to narrow down flags:
+
+| Filter | Description |
+|---|---|
+| **Search by name** | Free-text search on the flag name. Partial matches are supported. |
+| **Type** | Filter by flag type (`release`, `experiment`, `kill-switch`, etc.). |
+| **Status** | Filter by enabled/disabled state within a chosen environment. |
+| **Tags** | Filter by tags attached to flags. Tags are arbitrary key-value pairs (e.g., `team:payments`). |
+| **Stale** | Show only flags Unleash has marked as potentially stale based on their type and age. |
+| **Created by** | Filter by the user who created the flag. |
+
+Flags can be tagged at creation or at any time from the flag's detail page. Tags are useful for organizing flags by team, epic, or feature area, and are supported in filter queries.

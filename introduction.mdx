@@ -1,0 +1,115 @@
+---
+title: 'Introduction'
+description: 'Unleash is an open-source feature management platform that lets you deploy code continuously and control feature rollouts independently of releases.'
+---
+
+## What is Unleash?
+
+Unleash is an open-source feature flag platform. It decouples feature rollout from code deployment, letting you release code to production continuously and then decide — at runtime — who sees what. You can target specific users, run gradual rollouts, run A/B tests, and kill-switch a feature instantly, all without redeploying your application.
+
+Unleash is the most widely adopted open-source solution for feature flagging on GitHub. It supports 15 official client and server SDKs and over 15 community SDKs, and is compatible with any language or framework.
+
+## Key capabilities
+
+### Feature flags
+
+Feature flags (also called feature toggles) are the core primitive. Each flag has a name and can be enabled or disabled per environment. You check a flag in your application code using a single function call:
+
+```java
+if (unleash.isEnabled("new-checkout-flow")) {
+    // serve new experience
+} else {
+    // serve existing experience
+}
+```
+
+### Activation strategies
+
+Strategies control which users receive an enabled flag. Unleash ships several built-in strategies:
+
+- **Standard** — on or off for everyone in the environment.
+- **Gradual rollout** — enable for a percentage of users (canary releases).
+- **User targeting** — combine gradual rollout with constraints to target specific user IDs.
+- **IPs** — target specific IP addresses or ranges.
+- **Hostnames** — target specific server hostnames.
+
+Each flag can have multiple strategies applied simultaneously.
+
+### Environments
+
+Unleash separates flag state by environment. A flag can be enabled in `development` while still disabled in `production`. The open-source tier includes two environments; Enterprise adds more.
+
+### Projects
+
+Projects are namespaces for organizing flags. Each project has its own set of flags, environments, and API tokens. The open-source tier includes one project; Enterprise allows unlimited projects.
+
+### SDKs
+
+Unleash provides two SDK families:
+
+- **Backend SDKs** — run inside your server-side application. They connect directly to the Unleash API, cache the flag configuration locally, and evaluate flags in-process. Available for Node.js, Go, Java, Python, Ruby, PHP, .NET, and Rust.
+- **Frontend SDKs** — run in browsers or mobile apps. They connect to the Unleash Frontend API (or Unleash Edge), which evaluates flags server-side and returns only the results applicable to the current context. Available for JavaScript, React, Svelte, Vue, Android, iOS, and Flutter.
+
+### REST API
+
+Every action available in the Unleash UI is also available through the REST API. You can automate flag creation, archiving, strategy changes, and token management programmatically. The API is versioned and ships with an OpenAPI specification.
+
+## Architecture overview
+
+An Unleash deployment has three main parts:
+
+```
+┌──────────────┐        ┌─────────────────────┐        ┌────────────────┐
+│  Your app    │  SDK   │   Unleash server     │  DB    │  PostgreSQL    │
+│  (backend    │◄──────►│   (Node.js / Docker) │◄──────►│                │
+│   or client) │        │   :4242              │        │                │
+└──────────────┘        └──────────┬──────────┘        └────────────────┘
+                                   │
+                              ┌────▼────┐
+                              │  Admin  │
+                              │   UI    │
+                              │ :4242   │
+                              └─────────┘
+```
+
+- **Unleash server** — a Node.js process that serves the REST API, evaluates and stores flag configuration, and hosts the admin dashboard. It requires a PostgreSQL database for persistence.
+- **Client SDKs** — lightweight libraries embedded in your applications. Backend SDKs poll the server and cache the full flag configuration; frontend SDKs receive pre-evaluated results.
+- **Admin UI** — a React single-page application bundled with the server. Accessible at the same port (`4242` by default).
+- **Unleash Edge** (optional) — a high-performance proxy tier for scaling frontend SDK connections without load on the Unleash server.
+
+## Open source vs Enterprise
+
+| Capability | Open source | Enterprise |
+|---|---|---|
+| Feature flags | Unlimited | Unlimited |
+| Environments | 2 | Unlimited |
+| Projects | 1 | Unlimited |
+| Activation strategies | All built-in | All built-in + custom constraints |
+| Advanced segmentation | Basic | Full |
+| Role-based access control | — | Yes |
+| Single sign-on (SSO / SAML / OIDC) | — | Yes |
+| Change requests & approval flows | — | Yes |
+| SCIM user provisioning | — | Yes |
+| Audit log | — | Yes |
+| Hosting | Self-hosted | Self-hosted or cloud-hosted |
+
+<Note>
+The open-source tier is free forever. Enterprise features require a paid plan. You can evaluate Enterprise features with a free 14-day trial.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Start Unleash with Docker Compose, create your first flag, and connect an SDK in minutes.
+  </Card>
+  <Card title="Self-hosting" icon="server" href="/self-hosting">
+    Deploy Unleash to a persistent server with environment variables and production configuration.
+  </Card>
+  <Card title="Activation strategies" icon="sliders" href="/concepts/activation-strategies">
+    Learn how gradual rollouts, user targeting, and custom constraints work.
+  </Card>
+  <Card title="SDK reference" icon="code" href="/sdks/overview">
+    Browse all official backend and frontend SDKs with setup guides.
+  </Card>
+</CardGroup>

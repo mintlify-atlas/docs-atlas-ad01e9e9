@@ -1,0 +1,136 @@
+---
+title: 'Environments'
+description: 'Learn how Unleash environments let you maintain independent flag states across development, staging, and production without duplicating flag definitions.'
+---
+
+An **environment** in Unleash is an isolated context in which feature flags have their own enabled/disabled state and their own strategy configurations. The same flag can be completely off in production while being enabled and actively tested in development, all within a single flag definition.
+
+This separation keeps your development and production configurations independent without requiring separate Unleash instances or flag definitions.
+
+## Why environments matter
+
+Without environments you would need to either:
+- Maintain separate Unleash instances per environment (high operational cost), or
+- Use naming conventions to differentiate flags (error-prone, doesn't scale).
+
+Environments solve this by making each flag's configuration **per-environment**. A flag named `new-checkout-flow` has one entry in the database but separate strategy lists, enabled state, and metrics for each environment it belongs to.
+
+## Default environments
+
+Every Unleash installation is seeded with two environments:
+
+| Name | Type | Sort order | Protected |
+|---|---|---|---|
+| `development` | `development` | 100 | No |
+| `production` | `production` | 200 | Yes |
+
+`development` is the default environment used by SDK clients that do not specify an environment in their configuration (`DEFAULT_ENV = 'development'`).
+
+<Note>
+  A **protected** environment cannot be deleted. The `production` environment is protected by default to prevent accidental removal of your production configuration.
+</Note>
+
+## Environment schema
+
+Each environment has the following properties (from `src/lib/openapi/spec/environment-schema.ts`):
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | Unique identifier for the environment (e.g. `my-dev-env`). |
+| `type` | `string` | Semantic type such as `development`, `staging`, `production`. |
+| `enabled` | `boolean` | Whether this environment is enabled for the project. |
+| `protected` | `boolean` | If `true`, the environment cannot be deleted. |
+| `sortOrder` | `integer` | Display order in lists; lower values appear first. |
+| `projectCount` | `integer` | Number of projects linked to this environment. |
+| `apiTokenCount` | `integer` | Number of API tokens scoped to this environment. |
+| `enabledToggleCount` | `integer` | Number of flags currently enabled in this environment. |
+
+## Flag state per environment
+
+When you view a flag, its `environments` array contains one entry per environment the flag belongs to. Each entry carries:
+
+- The enabled/disabled state for that environment.
+- The strategy list for that environment.
+- The variant configuration for that environment.
+- The last seen timestamp for that environment.
+
+```json
+{
+  "name": "new-checkout-flow",
+  "type": "release",
+  "environments": [
+    {
+      "name": "development",
+      "enabled": true,
+      "strategies": [{ "name": "default", "parameters": {} }]
+    },
+    {
+      "name": "production",
+      "enabled": false,
+      "strategies": []
+    }
+  ]
+}
+```
+
+Enabling or disabling a flag in one environment has no effect on its state in any other environment.
+
+## Enabling and disabling flags per environment
+
+You can toggle a flag's enabled state per environment through:
+
+- The Unleash UI flag detail page.
+- The REST API (`POST /api/admin/projects/:projectId/features/:featureName/environments/:environment/on`).
+- The Unleash CLI.
+
+Strategy changes (adding, editing, or removing strategies) are also scoped to a specific environment.
+
+## SDK environment selection
+
+SDK clients connect to Unleash using an API token that is scoped to a specific environment. The SDK only receives flag configurations for that environment.
+
+```typescript
+const unleash = initialize({
+  url: 'https://unleash.example.com/api',
+  appName: 'my-service',
+  environment: 'production', // Only production strategies are evaluated
+  customHeaders: { Authorization: '<production-api-token>' },
+});
+```
+
+<Warning>
+  If you connect an SDK with a token scoped to `development` and deploy it to a production server, it will evaluate development strategies. Always use tokens scoped to the correct environment for each deployment target.
+</Warning>
+
+## Cloning environments
+
+You can clone an existing environment to copy its configuration (strategies, constraints, variants) into a new environment. This is useful when setting up a new environment (e.g. `staging`) that should start with the same flag configurations as an existing one.
+
+Cloning does not copy the enabled/disabled state of individual flags; you control that independently after cloning.
+
+## Enterprise: additional environments
+
+The open-source version of Unleash includes the `development` and `production` environments. Unleash Enterprise supports creating **additional environments** (for example `staging`, `qa`, `canary`) and allows you to configure change request approval workflows per environment.
+
+<Note>
+  The `requiredApprovals` field on an environment controls how many approvals a change request needs before it can be applied in that environment. This is an enterprise feature.
+</Note>
+
+## Environment types
+
+The `type` field on an environment is a semantic label. Unleash uses it in lifecycle tracking to determine when a flag has reached production. Common values are:
+
+- `development` — local or feature-branch environments.
+- `staging` — pre-production integration environments.
+- `production` — live, customer-facing environments.
+
+A flag's lifecycle transitions to `live` when Unleash detects it is enabled in an environment of type `production`.
+
+<CardGroup cols={2}>
+  <Card title="Feature flags" href="/concepts/feature-flags">
+    Understand flag types and lifecycle stages.
+  </Card>
+  <Card title="Projects and segments" href="/concepts/projects-and-segments">
+    Learn how projects scope flag access and environments.
+  </Card>
+</CardGroup>

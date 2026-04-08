@@ -1,0 +1,493 @@
+---
+title: 'Feature flags API'
+description: 'Create, read, update, archive, and toggle feature flags within a project using the Unleash REST API.'
+---
+
+All feature flag endpoints are scoped to a project. Replace `:projectId` with your project's ID (e.g. `default`) and `:featureName` with the flag name in every request.
+
+<Note>
+  All requests require an admin API token. Pass it in the `Authorization` header as a plain token value — no `Bearer` prefix needed.
+</Note>
+
+---
+
+## List features
+
+Returns all feature flags in a project.
+
+```
+GET /api/admin/projects/:projectId/features
+```
+
+**Query parameters**
+
+<ParamField query="tag" type="string">
+  Filter by tag. Format: `type:value`, e.g. `simple:backend`. Can be repeated.
+</ParamField>
+
+<ParamField query="namePrefix" type="string">
+  Filter flags whose name starts with the given prefix.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="version" type="integer" required>
+  Schema version. Currently `2`.
+</ResponseField>
+
+<ResponseField name="features" type="object[]" required>
+  Array of feature flag objects.
+  <Expandable title="feature properties">
+    <ResponseField name="name" type="string" required>
+      Unique name of the feature flag.
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      Flag type: `experiment`, `kill-switch`, `release`, `operational`, or `permission`.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Human-readable description.
+    </ResponseField>
+    <ResponseField name="project" type="string">
+      Project the flag belongs to.
+    </ResponseField>
+    <ResponseField name="enabled" type="boolean">
+      Whether the flag is enabled in any environment.
+    </ResponseField>
+    <ResponseField name="stale" type="boolean">
+      `true` if the flag is considered stale based on its age and type.
+    </ResponseField>
+    <ResponseField name="impressionData" type="boolean">
+      Whether impression data collection is enabled.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the flag was created.
+    </ResponseField>
+    <ResponseField name="environments" type="object[]">
+      Per-environment enablement status and strategies.
+    </ResponseField>
+    <ResponseField name="tags" type="object[]">
+      Tags attached to the flag.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl https://unleash.example.com/api/admin/projects/default/features \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "version": 2,
+  "features": [
+    {
+      "name": "disable-comments",
+      "type": "kill-switch",
+      "description": "Controls disabling of the comments section in case of an incident",
+      "project": "default",
+      "enabled": true,
+      "stale": false,
+      "impressionData": false,
+      "createdAt": "2023-01-28T15:21:39.975Z",
+      "environments": [
+        {
+          "name": "production",
+          "enabled": true,
+          "type": "production"
+        }
+      ],
+      "tags": []
+    }
+  ]
+}
+```
+
+---
+
+## Create a feature flag
+
+Creates a new feature flag in the specified project.
+
+```
+POST /api/admin/projects/:projectId/features
+```
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Unique name for the feature flag. Must be unique across the Unleash instance.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Flag type. One of: `experiment`, `kill-switch`, `release`, `operational`, `permission`. Defaults to `release`.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Human-readable description of the flag's purpose.
+</ParamField>
+
+<ParamField body="impressionData" type="boolean">
+  Set to `true` to enable impression data collection for this flag. Defaults to `false`.
+</ParamField>
+
+<ParamField body="tags" type="object[]">
+  Tags to attach to the flag on creation. Each tag must have `type` and `value` string fields.
+</ParamField>
+
+**Response fields**
+
+The response contains a single [feature flag object](#list-features) with all fields.
+
+<Tip>
+  The flag is created without any strategies. Add strategies separately via the [strategies API](/api/strategies).
+</Tip>
+
+```bash
+curl -X POST https://unleash.example.com/api/admin/projects/default/features \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "disable-comments",
+    "type": "kill-switch",
+    "description": "Disable comments during incidents",
+    "impressionData": false
+  }'
+```
+
+```json
+{
+  "name": "disable-comments",
+  "type": "kill-switch",
+  "description": "Disable comments during incidents",
+  "project": "default",
+  "enabled": false,
+  "stale": false,
+  "impressionData": false,
+  "createdAt": "2023-01-28T15:21:39.975Z",
+  "environments": [],
+  "tags": []
+}
+```
+
+---
+
+## Get a feature flag
+
+Returns a single feature flag by name.
+
+```
+GET /api/admin/projects/:projectId/features/:featureName
+```
+
+**Query parameters**
+
+<ParamField query="variantEnvironments" type="boolean">
+  Set to `true` to include per-environment variant data in the response.
+</ParamField>
+
+```bash
+curl https://unleash.example.com/api/admin/projects/default/features/disable-comments \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "name": "disable-comments",
+  "type": "kill-switch",
+  "description": "Controls disabling of the comments section in case of an incident",
+  "project": "default",
+  "enabled": true,
+  "stale": false,
+  "impressionData": false,
+  "createdAt": "2023-01-28T15:21:39.975Z",
+  "createdBy": {
+    "id": 1,
+    "name": "admin",
+    "imageUrl": "https://example.com/avatar.png"
+  },
+  "environments": [
+    {
+      "name": "production",
+      "enabled": true,
+      "type": "production",
+      "strategies": []
+    }
+  ],
+  "tags": [],
+  "lifecycle": {
+    "stage": "live",
+    "enteredStageAt": "2023-01-29T10:00:00.000Z"
+  }
+}
+```
+
+---
+
+## Update a feature flag
+
+Replaces the mutable properties of a feature flag. Only the properties included in the request body are modified; omitted properties remain unchanged.
+
+```
+PUT /api/admin/projects/:projectId/features/:featureName
+```
+
+<Warning>
+  You cannot change a flag's name via this endpoint. Sending a `name` field that differs from the URL parameter returns a `400` error.
+</Warning>
+
+**Request body**
+
+<ParamField body="description" type="string">
+  Updated description for the flag.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Updated flag type. One of: `experiment`, `kill-switch`, `release`, `operational`, `permission`.
+</ParamField>
+
+<ParamField body="stale" type="boolean">
+  Mark the flag as stale or not stale.
+</ParamField>
+
+<ParamField body="archived" type="boolean">
+  Set to `true` to archive the flag. Sets `archivedAt` to the current timestamp.
+</ParamField>
+
+<ParamField body="impressionData" type="boolean">
+  Enable or disable impression data collection.
+</ParamField>
+
+```bash
+curl -X PUT https://unleash.example.com/api/admin/projects/default/features/disable-comments \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "Disable comments section during incidents",
+    "type": "kill-switch",
+    "stale": false,
+    "impressionData": false
+  }'
+```
+
+```json
+{
+  "name": "disable-comments",
+  "type": "kill-switch",
+  "description": "Disable comments section during incidents",
+  "project": "default",
+  "enabled": true,
+  "stale": false,
+  "impressionData": false,
+  "createdAt": "2023-01-28T15:21:39.975Z"
+}
+```
+
+---
+
+## Archive a feature flag
+
+Archives the feature flag. Archived flags are hidden from the active flag list but not permanently deleted. They can be revived from the archive.
+
+```
+DELETE /api/admin/projects/:projectId/features/:featureName
+```
+
+Returns `202 Accepted` with an empty body on success.
+
+<Note>
+  This does not permanently delete the flag. Use the archive UI or the revive endpoint to restore it.
+</Note>
+
+```bash
+curl -X DELETE https://unleash.example.com/api/admin/projects/default/features/disable-comments \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+---
+
+## Enable a feature flag in an environment
+
+Enables the feature flag in the specified environment.
+
+```
+POST /api/admin/projects/:projectId/features/:featureName/environments/:environment/on
+```
+
+**Query parameters**
+
+<ParamField query="shouldActivateDisabledStrategies" type="boolean">
+  If `true`, any disabled strategies on the flag are re-enabled when the flag is turned on. Defaults to `false`.
+</ParamField>
+
+Returns `200` with an empty body on success.
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/on" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+---
+
+## Disable a feature flag in an environment
+
+Disables the feature flag in the specified environment.
+
+```
+POST /api/admin/projects/:projectId/features/:featureName/environments/:environment/off
+```
+
+Returns `200` with an empty body on success.
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production/off" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+---
+
+## Bulk enable features
+
+Enables multiple feature flags in an environment in a single request.
+
+```
+POST /api/admin/projects/:projectId/bulk_features/environments/:environment/on
+```
+
+**Request body**
+
+<ParamField body="features" type="string[]" required>
+  List of feature flag names to enable.
+</ParamField>
+
+**Query parameters**
+
+<ParamField query="shouldActivateDisabledStrategies" type="boolean">
+  If `true`, re-enables any disabled strategies on the affected flags. Defaults to `false`.
+</ParamField>
+
+Returns `200` with an empty body on success.
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/bulk_features/environments/production/on" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"features": ["disable-comments", "new-checkout"]}'
+```
+
+---
+
+## Bulk disable features
+
+Disables multiple feature flags in an environment in a single request.
+
+```
+POST /api/admin/projects/:projectId/bulk_features/environments/:environment/off
+```
+
+**Request body**
+
+<ParamField body="features" type="string[]" required>
+  List of feature flag names to disable.
+</ParamField>
+
+Returns `200` with an empty body on success.
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/bulk_features/environments/production/off" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"features": ["disable-comments", "new-checkout"]}'
+```
+
+---
+
+## Mark features as stale
+
+Marks one or more feature flags as stale or not stale. Flags that do not exist are silently ignored.
+
+```
+POST /api/admin/projects/:projectId/stale
+```
+
+**Request body**
+
+<ParamField body="features" type="string[]" required>
+  List of feature flag names to update.
+</ParamField>
+
+<ParamField body="stale" type="boolean" required>
+  Set to `true` to mark as stale, `false` to unmark.
+</ParamField>
+
+Returns `202 Accepted` with an empty body on success.
+
+```bash
+curl -X POST https://unleash.example.com/api/admin/projects/default/stale \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"features": ["old-experiment"], "stale": true}'
+```
+
+---
+
+## Clone a feature flag
+
+Creates a copy of an existing feature flag in the same project.
+
+```
+POST /api/admin/projects/:projectId/features/:featureName/clone
+```
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Name for the cloned flag. Must be unique across the Unleash instance.
+</ParamField>
+
+<ParamField body="replaceGroupId" type="boolean">
+  If `true`, the `groupId` in any `flexibleRollout` strategy is replaced with the new flag's name to avoid overlap with the original flag.
+</ParamField>
+
+```bash
+curl -X POST \
+  "https://unleash.example.com/api/admin/projects/default/features/disable-comments/clone" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "disable-comments-v2", "replaceGroupId": true}'
+```
+
+---
+
+## Get environment details for a feature
+
+Returns enablement status and strategies for a feature flag in a specific environment.
+
+```
+GET /api/admin/projects/:projectId/features/:featureName/environments/:environment
+```
+
+```bash
+curl "https://unleash.example.com/api/admin/projects/default/features/disable-comments/environments/production" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "name": "production",
+  "enabled": true,
+  "type": "production",
+  "strategies": [
+    {
+      "id": "6b5157cb-343a-41e7-bfa3-7b4ec3044840",
+      "name": "default",
+      "parameters": {},
+      "constraints": [],
+      "segments": []
+    }
+  ]
+}
+```

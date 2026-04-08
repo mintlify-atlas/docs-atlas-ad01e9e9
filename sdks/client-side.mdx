@@ -1,0 +1,314 @@
+---
+title: 'Client-side SDKs'
+description: 'Integrate Unleash into browser apps, SPAs, and mobile apps using a client-side SDK. Client-side SDKs connect to the Unleash Frontend API or Unleash Edge to receive pre-evaluated flag state.'
+---
+
+Client-side SDKs are designed for code that runs in environments you do not fully control: web browsers, iOS/Android apps, and single-page applications. They connect to the Unleash Frontend API (or Unleash Edge) rather than the main Unleash API, and receive a list of pre-evaluated flags — only the flags that are enabled for the current context.
+
+## When to use a client-side SDK
+
+Use a client-side SDK when:
+
+- Your code runs in a web browser or a mobile app
+- You are building a single-page application (React, Vue, Svelte, Angular, etc.)
+- You need to evaluate flags on a device you do not control
+
+<Warning>
+Client-side SDKs must not connect directly to the Unleash API at `/api/client/features`. That endpoint requires a backend API token and returns the full flag configuration, including internal strategy details that should never be exposed publicly. Use the Frontend API (`/api/frontend`) or Unleash Edge instead.
+</Warning>
+
+## Why the Frontend API exists
+
+The Frontend API (`/api/frontend`) solves two problems:
+
+1. **Privacy** — It evaluates flags server-side and returns only a list of enabled flags for the given context. Activation strategy configuration, segment definitions, and constraint details are never sent to the client.
+2. **Performance** — Pre-evaluated responses are small and cache-friendly. Unleash Edge can serve them at the edge with sub-millisecond latency.
+
+The response schema (`frontendApiFeatureSchema`) for each flag contains:
+- `name` — the flag name
+- `enabled` — always `true` (only enabled flags are included)
+- `variant` — the assigned variant, if any (name, enabled status, and optional payload)
+- `impressionData` — whether the SDK should emit an impression event
+
+## API token format
+
+Client-side SDKs authenticate with a **frontend token** (client key). These tokens start with a project-and-environment prefix and grant read-only access to pre-evaluated flag state:
+
+```
+default:development.unleash-insecure-frontend-api-token
+```
+
+Pass the token as the `clientKey` option in SDK configuration — it is sent as a query parameter or header depending on the SDK.
+
+## Frontend API URL
+
+The Frontend API is available at:
+
+```
+https://your-unleash.example.com/api/frontend
+```
+
+All client-side SDKs use this endpoint (or the equivalent Unleash Edge URL) as their `url` configuration value.
+
+## Setup examples
+
+<Tabs>
+  <Tab title="JavaScript">
+
+**Install**
+
+<CodeGroup>
+
+```bash npm
+npm install unleash-proxy-client
+```
+
+```bash yarn
+yarn add unleash-proxy-client
+```
+
+</CodeGroup>
+
+**Basic usage**
+
+```javascript
+import { UnleashClient } from 'unleash-proxy-client';
+
+const unleash = new UnleashClient({
+  url: 'https://your-unleash.example.com/api/frontend',
+  clientKey: 'your-client-key',
+  appName: 'my-web-app',
+});
+
+// Wait for initial flag fetch before evaluating
+await unleash.start();
+
+const isEnabled = unleash.isEnabled('my-feature');
+console.log('Feature enabled:', isEnabled);
+```
+
+**Updating context**
+
+```javascript
+// Set a user ID after login
+await unleash.updateContext({ userId: '123' });
+
+// Or update a single field
+unleash.setContextField('userId', '123');
+unleash.setContextField('properties.plan', 'enterprise');
+```
+
+**Getting variants**
+
+```javascript
+const variant = unleash.getVariant('my-feature');
+
+if (variant.enabled) {
+  console.log('Variant name:', variant.name);
+  if (variant.payload) {
+    // payload.type: 'json' | 'string' | 'csv' | 'number'
+    // payload.value: string
+    const config = JSON.parse(variant.payload.value);
+  }
+}
+```
+
+  </Tab>
+  <Tab title="React">
+
+**Install**
+
+<CodeGroup>
+
+```bash npm
+npm install @unleash/proxy-client-react unleash-proxy-client
+```
+
+```bash yarn
+yarn add @unleash/proxy-client-react unleash-proxy-client
+```
+
+</CodeGroup>
+
+**Basic usage**
+
+```jsx
+import { FlagProvider, useFlag, useVariant } from '@unleash/proxy-client-react';
+
+const config = {
+  url: 'https://your-unleash.example.com/api/frontend',
+  clientKey: 'your-client-key',
+  appName: 'my-react-app',
+};
+
+function MyComponent() {
+  const enabled = useFlag('my-feature');
+  return <div>{enabled ? 'Feature on' : 'Feature off'}</div>;
+}
+
+function App() {
+  return (
+    <FlagProvider config={config}>
+      <MyComponent />
+    </FlagProvider>
+  );
+}
+```
+
+**Using variants**
+
+```jsx
+import { useVariant } from '@unleash/proxy-client-react';
+
+function HeroSection() {
+  const variant = useVariant('hero-experiment');
+
+  if (variant.enabled && variant.name === 'variant-b') {
+    return <HeroV2 />;
+  }
+  return <HeroV1 />;
+}
+```
+
+**Updating context (e.g. after login)**
+
+```jsx
+import { useUnleashContext } from '@unleash/proxy-client-react';
+
+function LoginButton() {
+  const updateContext = useUnleashContext();
+
+  const handleLogin = async (user) => {
+    await doLogin(user);
+    await updateContext({ userId: user.id });
+  };
+
+  return <button onClick={handleLogin}>Log in</button>;
+}
+```
+
+  </Tab>
+</Tabs>
+
+## Setting user context
+
+Client-side SDKs send context fields to the Frontend API so that user-specific targeting (e.g., gradual rollout by user, `userId` constraints) works correctly.
+
+The standard context fields for client SDKs are:
+
+| Field | How to set it |
+|---|---|
+| `userId` | `unleash.setContextField('userId', 'user-123')` |
+| `sessionId` | `unleash.setContextField('sessionId', 'session-abc')` |
+| `remoteAddress` | `unleash.setContextField('remoteAddress', '203.0.113.5')` |
+| Custom properties | `unleash.setContextField('properties.plan', 'enterprise')` |
+
+Context updates trigger a new request to the Frontend API to refresh flag evaluations for the new user.
+
+<Note>
+The `sessionId` field is auto-generated by the SDK if you do not set it. It persists in `localStorage` across page loads. Set it explicitly if you want session continuity to match your application's own session management.
+</Note>
+
+## Handling the loading state
+
+The SDK fetches flags asynchronously on startup. Guard against evaluating flags before the initial fetch completes:
+
+<Tabs>
+  <Tab title="JavaScript">
+
+```javascript
+const unleash = new UnleashClient({ /* config */ });
+
+unleash.on('ready', () => {
+  // Safe to evaluate flags here
+  const enabled = unleash.isEnabled('my-feature');
+});
+
+unleash.on('update', () => {
+  // Re-render or re-check flags after a background poll
+});
+
+unleash.start();
+```
+
+  </Tab>
+  <Tab title="React">
+
+```jsx
+import { FlagProvider, useFlagsStatus } from '@unleash/proxy-client-react';
+
+function App() {
+  const { flagsReady, flagsError } = useFlagsStatus();
+
+  if (!flagsReady) return <LoadingSpinner />;
+  if (flagsError) return <ErrorBoundary />;
+
+  return <MainContent />;
+}
+```
+
+  </Tab>
+</Tabs>
+
+## Impression data
+
+If a flag has impression data enabled (`impressionData: true` in the flag configuration), the SDK emits an `impression` event each time `isEnabled()` or `getVariant()` is called. Use this for analytics:
+
+```javascript
+unleash.on('impression', (event) => {
+  analytics.track('flag_evaluated', {
+    featureName: event.featureName,
+    enabled: event.enabled,
+    variant: event.variant,
+  });
+});
+```
+
+## Official client-side SDKs
+
+<CardGroup cols={2}>
+  <Card title="JavaScript SDK" href="https://github.com/Unleash/unleash-proxy-client-js">
+    `unleash-proxy-client` — framework-agnostic browser SDK.
+  </Card>
+  <Card title="React SDK" href="https://github.com/Unleash/proxy-client-react">
+    `@unleash/proxy-client-react` — hooks and context provider for React.
+  </Card>
+  <Card title="Vue SDK" href="https://github.com/Unleash/proxy-client-vue">
+    `@unleash/proxy-client-vue` — plugin and composables for Vue 3.
+  </Card>
+  <Card title="Svelte SDK" href="https://github.com/Unleash/proxy-client-svelte">
+    `@unleash/proxy-client-svelte` — stores and components for Svelte.
+  </Card>
+  <Card title="Android SDK" href="https://github.com/Unleash/unleash-android-proxy-sdk">
+    `io.getunleash:unleash-android` — Kotlin SDK for Android.
+  </Card>
+  <Card title="iOS SDK" href="https://github.com/Unleash/unleash-proxy-client-swift">
+    Swift SDK available via Swift Package Manager and CocoaPods.
+  </Card>
+  <Card title="Flutter SDK" href="https://github.com/Unleash/unleash-proxy-client-flutter">
+    `unleash_proxy_client_flutter` — Dart SDK for Flutter apps.
+  </Card>
+</CardGroup>
+
+## Scaling with Unleash Edge
+
+For high-traffic applications, running client-side SDKs directly against the Unleash API's Frontend endpoint can become a bottleneck. [Unleash Edge](https://docs.getunleash.io/unleash-edge) is a lightweight proxy service that:
+
+- Caches pre-evaluated flag responses and serves them at low latency
+- Can be deployed close to your users (e.g., on a CDN edge or in a Kubernetes cluster)
+- Batches metrics from many clients before forwarding them to Unleash
+- Handles client authentication so the main Unleash server is never directly exposed
+
+To use Unleash Edge, point your SDK's `url` to the Edge instance instead of the Unleash server:
+
+```javascript
+const unleash = new UnleashClient({
+  url: 'https://edge.your-domain.com/api/frontend',
+  clientKey: 'your-client-key',
+  appName: 'my-web-app',
+});
+```
+
+<Tip>
+Unleash Edge accepts the same frontend token format as the Unleash Frontend API. No changes to SDK configuration are needed beyond swapping the URL.
+</Tip>

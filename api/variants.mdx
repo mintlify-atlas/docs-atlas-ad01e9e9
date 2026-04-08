@@ -1,0 +1,358 @@
+---
+title: 'Variants API'
+description: 'Manage feature flag variants and strategy variants in Unleash to return different payloads to different user groups.'
+---
+
+Variants let you extend a feature flag beyond a simple on/off toggle to return different values to different users. Unleash supports two kinds of variants:
+
+- **Feature variants** — defined per environment on the feature flag itself.
+- **Strategy variants** — defined per activation strategy and take precedence over feature variants.
+
+<Note>
+  All requests require an admin API token in the `Authorization` header.
+</Note>
+
+---
+
+## Feature variants
+
+Feature variants are scoped to a feature flag and environment. Each variant has a weight that controls how likely any given user is to receive it.
+
+### Weight mechanics
+
+- Each variant weight is an integer between `0` and `1000`, representing tenths of a percent (1000 = 100%).
+- Variants with `weightType: variable` have their weights automatically adjusted so the total across all variants sums to `1000`.
+- There must always be at least one variant with `weightType: variable` when any variants are defined.
+- The sum of all `weightType: fix` variant weights must be strictly less than `1000`.
+
+---
+
+## Get variants for a feature in an environment
+
+Returns all variants defined for a feature flag in the specified environment.
+
+```
+GET /api/admin/projects/:projectId/features/:featureName/environments/:environment/variants
+```
+
+**Response fields**
+
+<ResponseField name="version" type="integer" required>
+  Schema version. Currently `1`.
+</ResponseField>
+
+<ResponseField name="variants" type="object[]" required>
+  Array of variant objects. Empty array if no variants are configured.
+  <Expandable title="variant properties">
+    <ResponseField name="name" type="string" required>
+      Variant name. Must be unique within this feature flag.
+    </ResponseField>
+    <ResponseField name="weight" type="integer" required>
+      Weight between `0` and `1000`.
+    </ResponseField>
+    <ResponseField name="weightType" type="string">
+      `variable` or `fix`. See [weight mechanics](#weight-mechanics).
+    </ResponseField>
+    <ResponseField name="stickiness" type="string">
+      How users are assigned to variants consistently. Common values: `default`, `userId`, `sessionId`, or a custom context field name.
+    </ResponseField>
+    <ResponseField name="payload" type="object">
+      Optional data to return with this variant.
+      <Expandable title="payload properties">
+        <ResponseField name="type" type="string" required>
+          Payload type: `string`, `number`, `json`, or `csv`.
+        </ResponseField>
+        <ResponseField name="value" type="string" required>
+          The payload value serialized as a string (even for JSON and numeric payloads).
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="overrides" type="object[]">
+      Explicit overrides that force specific users into this variant regardless of weight.
+      <Expandable title="override properties">
+        <ResponseField name="contextName" type="string" required>
+          The context field to match on, e.g. `userId`.
+        </ResponseField>
+        <ResponseField name="values" type="string[]" required>
+          Context values that trigger this override.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl "https://unleash.example.com/api/admin/projects/default/features/new-checkout/environments/production/variants" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "version": 1,
+  "variants": [
+    {
+      "name": "blue",
+      "weight": 500,
+      "weightType": "variable",
+      "stickiness": "userId",
+      "payload": {
+        "type": "string",
+        "value": "blue"
+      },
+      "overrides": []
+    },
+    {
+      "name": "red",
+      "weight": 500,
+      "weightType": "variable",
+      "stickiness": "userId",
+      "payload": {
+        "type": "string",
+        "value": "red"
+      },
+      "overrides": [
+        {
+          "contextName": "userId",
+          "values": ["user-123", "user-456"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## Overwrite variants for a feature in an environment
+
+Replaces all variants for a feature flag in the specified environment. The provided list becomes the complete set of variants; any existing variants not in the list are removed.
+
+```
+PUT /api/admin/projects/:projectId/features/:featureName/environments/:environment/variants
+```
+
+<Warning>
+  This is a full replacement. All existing variants for this flag in this environment are overwritten with the provided list.
+</Warning>
+
+**Request body**
+
+An array of variant objects. Each object must have `name` and `weight`. The backend automatically distributes remaining weight among `variable` variants.
+
+<ParamField body="[].name" type="string" required>
+  Variant name. Must be unique in the list.
+</ParamField>
+
+<ParamField body="[].weight" type="integer" required>
+  Weight between `0` and `1000`.
+</ParamField>
+
+<ParamField body="[].weightType" type="string">
+  `variable` (default) or `fix`.
+</ParamField>
+
+<ParamField body="[].stickiness" type="string">
+  Stickiness strategy for consistent assignment. Defaults to `default`.
+</ParamField>
+
+<ParamField body="[].payload" type="object">
+  Optional payload with `type` (`string`, `number`, `json`, `csv`) and `value` (string).
+</ParamField>
+
+<ParamField body="[].overrides" type="object[]">
+  Optional overrides with `contextName` (string) and `values` (string array).
+</ParamField>
+
+```bash
+curl -X PUT \
+  "https://unleash.example.com/api/admin/projects/default/features/new-checkout/environments/production/variants" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '[
+    {
+      "name": "blue",
+      "weight": 500,
+      "weightType": "variable",
+      "stickiness": "userId",
+      "payload": {"type": "string", "value": "blue"},
+      "overrides": []
+    },
+    {
+      "name": "red",
+      "weight": 500,
+      "weightType": "variable",
+      "stickiness": "userId",
+      "payload": {"type": "string", "value": "red"},
+      "overrides": [
+        {"contextName": "userId", "values": ["user-123"]}
+      ]
+    }
+  ]'
+```
+
+```json
+{
+  "version": 1,
+  "variants": [
+    {
+      "name": "blue",
+      "weight": 500,
+      "weightType": "variable",
+      "stickiness": "userId",
+      "payload": {"type": "string", "value": "blue"},
+      "overrides": []
+    },
+    {
+      "name": "red",
+      "weight": 500,
+      "weightType": "variable",
+      "stickiness": "userId",
+      "payload": {"type": "string", "value": "red"},
+      "overrides": [
+        {"contextName": "userId", "values": ["user-123"]}
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## Patch variants for a feature in an environment
+
+Applies a [JSON Patch (RFC 6902)](https://www.rfc-editor.org/rfc/rfc6902) document to the variants list. Use this to make targeted changes without replacing the entire set.
+
+```
+PATCH /api/admin/projects/:projectId/features/:featureName/environments/:environment/variants
+```
+
+**Request body**
+
+An array of JSON Patch operation objects with `op`, `path`, and optionally `value`.
+
+```bash
+curl -X PATCH \
+  "https://unleash.example.com/api/admin/projects/default/features/new-checkout/environments/production/variants" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '[{"op": "replace", "path": "/0/weight", "value": 300}]'
+```
+
+---
+
+## Push variants to multiple environments
+
+Overwrites variants for a feature flag across multiple environments in one request.
+
+```
+PUT /api/admin/projects/:projectId/features/:featureName/variants-batch
+```
+
+**Request body**
+
+<ParamField body="environments" type="string[]" required>
+  List of environment names to update.
+</ParamField>
+
+<ParamField body="variants" type="object[]" required>
+  The variant definitions to apply to every listed environment. Same schema as the per-environment PUT endpoint.
+</ParamField>
+
+```bash
+curl -X PUT \
+  "https://unleash.example.com/api/admin/projects/default/features/new-checkout/variants-batch" \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "environments": ["development", "staging", "production"],
+    "variants": [
+      {
+        "name": "blue",
+        "weight": 500,
+        "weightType": "variable",
+        "stickiness": "default"
+      },
+      {
+        "name": "red",
+        "weight": 500,
+        "weightType": "variable",
+        "stickiness": "default"
+      }
+    ]
+  }'
+```
+
+---
+
+## Strategy variants
+
+Strategy variants are defined directly on an activation strategy and take precedence over feature-level variants when the strategy evaluates to `true` for a user.
+
+<Note>
+  Strategy variants are an experimental feature. The schema may change in future versions.
+</Note>
+
+Strategy variants are set via the `variants` field when [creating](/api/strategies#add-a-strategy) or [updating](/api/strategies#update-a-strategy) a strategy.
+
+### Strategy variant schema
+
+<ResponseField name="name" type="string" required>
+  Variant name. Must be unique within the strategy.
+</ResponseField>
+
+<ResponseField name="weight" type="integer" required>
+  Integer between `0` and `1000`.
+</ResponseField>
+
+<ResponseField name="weightType" type="string" required>
+  `variable` or `fix`. Total weight of `fix` variants must be less than `1000`.
+</ResponseField>
+
+<ResponseField name="stickiness" type="string" required>
+  How users are assigned consistently. Common values: `default`, `userId`, `sessionId`, or a custom context field name.
+</ResponseField>
+
+<ResponseField name="payload" type="object">
+  Optional payload data.
+  <Expandable title="payload properties">
+    <ResponseField name="type" type="string" required>
+      `string`, `number`, `json`, or `csv`.
+    </ResponseField>
+    <ResponseField name="value" type="string" required>
+      Serialized payload value.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example strategy with variants
+
+```json
+{
+  "name": "flexibleRollout",
+  "parameters": {
+    "rollout": "50",
+    "stickiness": "userId",
+    "groupId": "new-checkout"
+  },
+  "constraints": [],
+  "segments": [],
+  "variants": [
+    {
+      "name": "blue_group",
+      "weight": 600,
+      "weightType": "fix",
+      "stickiness": "userId",
+      "payload": {
+        "type": "json",
+        "value": "{\"color\": \"blue\"}"
+      }
+    },
+    {
+      "name": "red_group",
+      "weight": 400,
+      "weightType": "variable",
+      "stickiness": "userId"
+    }
+  ]
+}
+```

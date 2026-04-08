@@ -1,0 +1,487 @@
+---
+title: 'Users API'
+description: 'Manage Unleash users — list, create, update, and delete users, assign root roles, and reset passwords.'
+---
+
+The Users API lets administrators manage user accounts in the Unleash instance. All endpoints require the `ADMIN` root role unless otherwise noted.
+
+<Note>
+  These endpoints manage users at the instance level. For project-level membership and roles, use the project access endpoints.
+</Note>
+
+## List all users
+
+Returns all user accounts and all available root roles in the Unleash instance.
+
+```
+GET /api/admin/user-admin
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+### Response fields
+
+<ResponseField name="users" type="object[]" required>
+  <Expandable title="user properties">
+    <ResponseField name="id" type="integer" required>
+      The unique numeric ID of the user.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      The user's display name.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      The user's email address.
+    </ResponseField>
+    <ResponseField name="username" type="string">
+      The user's unique username.
+    </ResponseField>
+    <ResponseField name="imageUrl" type="string">
+      URL of the user's profile image.
+    </ResponseField>
+    <ResponseField name="inviteLink" type="string">
+      An active invite link for the user, if one exists.
+    </ResponseField>
+    <ResponseField name="rootRole" type="integer">
+      The ID of the root role assigned to this user.
+    </ResponseField>
+    <ResponseField name="seenAt" type="string">
+      ISO 8601 timestamp of the user's last login. `null` if they have never logged in.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when this user was created.
+    </ResponseField>
+    <ResponseField name="accountType" type="string">
+      Either `User` or `Service Account`.
+    </ResponseField>
+    <ResponseField name="loginAttempts" type="integer">
+      Number of consecutive failed login attempts.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="rootRoles" type="object[]" required>
+  All root roles available in this instance. Each role has an `id`, `name`, `type`, and `description`.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/user-admin \
+  -H "Authorization: <token>"
+```
+
+```json Response
+{
+  "users": [
+    {
+      "id": 1,
+      "name": "Admin User",
+      "email": "admin@example.com",
+      "username": null,
+      "imageUrl": "https://gravatar.com/avatar/...",
+      "inviteLink": "",
+      "rootRole": 1,
+      "seenAt": "2023-06-30T11:42:00.345Z",
+      "createdAt": "2023-06-30T11:41:00.123Z",
+      "accountType": "User",
+      "loginAttempts": 0
+    }
+  ],
+  "rootRoles": [
+    { "id": 1, "name": "Admin", "type": "root", "description": "..." },
+    { "id": 2, "name": "Editor", "type": "root", "description": "..." },
+    { "id": 3, "name": "Viewer", "type": "root", "description": "..." }
+  ]
+}
+```
+
+---
+
+## Get user
+
+Returns a single user by their numeric ID.
+
+```
+GET /api/admin/user-admin/:id
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The numeric ID of the user.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer" required>
+  The user's unique numeric ID.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  The user's display name.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The user's email address.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The user's username.
+</ResponseField>
+
+<ResponseField name="rootRole" type="integer">
+  The ID of the user's root role.
+</ResponseField>
+
+<ResponseField name="seenAt" type="string">
+  ISO 8601 timestamp of last login, or `null`.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  ISO 8601 creation timestamp.
+</ResponseField>
+
+<ResponseField name="accountType" type="string">
+  `User` or `Service Account`.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl https://your-unleash.example.com/api/admin/user-admin/42 \
+  -H "Authorization: <token>"
+```
+
+```json Response
+{
+  "id": 42,
+  "name": "Sam Seawright",
+  "email": "sam@example.com",
+  "username": "hunter",
+  "imageUrl": "https://example.com/avatar.png",
+  "rootRole": 2,
+  "seenAt": "2023-06-30T11:42:00.345Z",
+  "createdAt": "2023-06-30T11:41:00.123Z",
+  "accountType": "User"
+}
+```
+
+---
+
+## Create user
+
+Creates a new user and assigns them a root role. A welcome email with a login link is sent by default.
+
+```
+POST /api/admin/user-admin
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+<Note>
+  The request body must include at least one of `email` or `username`. For a user to log in with a password, an `email` is required.
+</Note>
+
+### Request body
+
+<ParamField body="rootRole" type="integer | string" required>
+  The root role to assign to the user. Accepts either the role's numeric ID or one of these string names: `Admin`, `Editor`, `Viewer`, `Owner`, `Member`, `Reader`.
+</ParamField>
+
+<ParamField body="email" type="string">
+  The user's email address. Required if `username` is not provided. Required for the user to log in.
+</ParamField>
+
+<ParamField body="username" type="string">
+  The user's username. Required if `email` is not provided.
+</ParamField>
+
+<ParamField body="name" type="string">
+  The user's display name (not the username).
+</ParamField>
+
+<ParamField body="password" type="string">
+  An initial password for the user. Passwords must be at least 10 characters and include an uppercase letter, a number, and a special character.
+</ParamField>
+
+<ParamField body="sendEmail" type="boolean" default="true">
+  Whether to send a welcome email with a login link. Defaults to `true`.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer" required>
+  The newly created user's numeric ID.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The user's email address.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  The user's display name.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The user's username.
+</ResponseField>
+
+<ResponseField name="rootRole" type="integer | string">
+  The root role assigned to the user.
+</ResponseField>
+
+<ResponseField name="inviteLink" type="string">
+  A one-time invite link the user can use to set their password.
+</ResponseField>
+
+<ResponseField name="emailSent" type="boolean">
+  Whether a welcome email was sent.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  ISO 8601 creation timestamp.
+</ResponseField>
+
+### Example
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/user-admin \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Sam Seawright",
+    "email": "sam@example.com",
+    "rootRole": "Editor",
+    "sendEmail": true
+  }'
+```
+
+```json Response (201)
+{
+  "id": 42,
+  "name": "Sam Seawright",
+  "email": "sam@example.com",
+  "username": null,
+  "rootRole": 2,
+  "inviteLink": "http://your-unleash.example.com/invite-link/some-secret",
+  "emailSent": true,
+  "createdAt": "2023-06-30T11:41:00.123Z",
+  "accountType": "User"
+}
+```
+
+---
+
+## Update user
+
+Updates an existing user. Only the fields explicitly provided in the request body are changed.
+
+```
+PUT /api/admin/user-admin/:id
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The numeric ID of the user to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="name" type="string">
+  The user's updated display name.
+</ParamField>
+
+<ParamField body="email" type="string">
+  The user's updated email address.
+</ParamField>
+
+<ParamField body="rootRole" type="integer | string">
+  The updated root role. Accepts a numeric ID or one of `Admin`, `Editor`, `Viewer`, `Owner`, `Member`, `Reader`.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X PUT https://your-unleash.example.com/api/admin/user-admin/42 \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rootRole": "Admin"
+  }'
+```
+
+```json Response (200)
+{
+  "id": 42,
+  "name": "Sam Seawright",
+  "email": "sam@example.com",
+  "rootRole": 1,
+  "createdAt": "2023-06-30T11:41:00.123Z",
+  "accountType": "User"
+}
+```
+
+---
+
+## Delete user
+
+Permanently deletes a user from the Unleash instance.
+
+```
+DELETE /api/admin/user-admin/:id
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+<Warning>
+  Deleting a user is permanent and cannot be undone. The user's audit history is preserved, but the account is removed.
+</Warning>
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The numeric ID of the user to delete.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X DELETE https://your-unleash.example.com/api/admin/user-admin/42 \
+  -H "Authorization: <token>"
+```
+
+Returns `200 OK` with an empty body on success.
+
+---
+
+## Search users
+
+Searches users by name or email. Requires a query string of at least 2 characters.
+
+```
+GET /api/admin/user-admin/search?q=:query
+```
+
+**Authentication required:** Yes
+
+### Query parameters
+
+<ParamField query="q" type="string">
+  A search string matched against user name and email. Minimum 2 characters.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl "https://your-unleash.example.com/api/admin/user-admin/search?q=sam" \
+  -H "Authorization: <token>"
+```
+
+---
+
+## Reset user password
+
+Generates a password reset link and sends it to the user's email address. Returns the reset URL.
+
+```
+POST /api/admin/user-admin/reset-password
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+### Request body
+
+<ParamField body="id" type="string" required>
+  The email address of the user whose password should be reset.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/user-admin/reset-password \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "sam@example.com" }'
+```
+
+```json Response (200)
+{
+  "resetPasswordUrl": "https://your-unleash.example.com/reset-password?token=xyz"
+}
+```
+
+---
+
+## Change user password
+
+Changes the password for a specific user directly (without a reset email).
+
+```
+POST /api/admin/user-admin/:id/change-password
+```
+
+**Authentication required:** Yes — requires `ADMIN` permission.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The numeric ID of the user.
+</ParamField>
+
+### Request body
+
+<ParamField body="password" type="string" required>
+  The new password. Minimum 10 characters, must include an uppercase letter, a number, and a special character.
+</ParamField>
+
+### Example
+
+```bash cURL
+curl -X POST https://your-unleash.example.com/api/admin/user-admin/42/change-password \
+  -H "Authorization: <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "password": "NewP@ssw0rd!" }'
+```
+
+Returns `200 OK` on success.
+
+---
+
+## Root roles reference
+
+Root roles determine what a user can do across the entire Unleash instance.
+
+| Role name | Description |
+|---|---|
+| `Admin` | Full access to all resources and settings |
+| `Editor` | Can manage feature flags, strategies, environments, and projects |
+| `Viewer` | Read-only access to all resources |
+| `Reader` | Similar to Viewer but with more restricted access |
+
+<Tip>
+  When creating or updating a user, you can pass the role's string name (e.g., `"Editor"`) or its numeric ID. Use the [List all users](#list-all-users) endpoint to see the numeric IDs of available roles in the `rootRoles` response field.
+</Tip>
+
+---
+
+## User schema reference
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | Unique numeric user ID |
+| `name` | string \| null | Display name |
+| `email` | string | Email address |
+| `username` | string \| null | Unique username |
+| `imageUrl` | string | Profile image URL |
+| `inviteLink` | string | Active invite link, if present |
+| `loginAttempts` | integer | Consecutive failed login count |
+| `rootRole` | integer | ID of the user's root role |
+| `seenAt` | string (date-time) \| null | Last login timestamp |
+| `createdAt` | string (date-time) | Account creation timestamp |
+| `accountType` | string | `User` or `Service Account` |
+| `scimId` | string \| null | SCIM ID if managed by a SCIM provider |

@@ -1,0 +1,404 @@
+---
+title: 'Client features API'
+description: 'REST API used by backend SDKs to fetch feature flag configuration for local evaluation.'
+---
+
+The client features API is the primary interface for backend SDKs. SDKs call this API to download all feature flag configurations and evaluate them locally, without sending user context to Unleash on every check.
+
+<Info>
+  This API requires a **CLIENT** token in the `Authorization` header. Client tokens are scoped to a specific environment and optionally to specific projects.
+</Info>
+
+## Authentication
+
+All endpoints under `/api/client` require a client API token passed as a bearer token:
+
+```
+Authorization: *:development.your-client-token-here
+```
+
+The token determines which environment's configuration is returned. Project-scoped tokens restrict the response to flags belonging to those projects.
+
+---
+
+## GET /api/client/features
+
+Returns the full SDK configuration for all feature flags accessible to the provided API token. SDKs use this endpoint to bootstrap local evaluation.
+
+The response includes an `ETag` header. Subsequent requests should include `If-None-Match` with the previous `ETag` value — if nothing has changed the server responds with `304 Not Modified` and an empty body, saving bandwidth.
+
+### Query parameters
+
+<ParamField query="namePrefix" type="string">
+  Filter flags to only those whose name starts with this prefix. Example: `payment` returns `payment.stripe`, `payment.paypal`, etc.
+</ParamField>
+
+<ParamField query="tag" type="string">
+  Filter flags by tag in the format `type:value`. Can be repeated for multiple tags. Example: `tag=simple:payment`.
+</ParamField>
+
+<ParamField query="project" type="string" deprecated>
+  Filter by project. Deprecated in v5 — use project-scoped API tokens instead.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="version" type="number" required>
+  Format version of the response. Most instances return `2`, which separates segments into their own top-level array. Version `1` inlines segment constraints directly into strategies.
+</ResponseField>
+
+<ResponseField name="features" type="object[]" required>
+  List of feature flag configurations for local evaluation.
+
+  <Expandable title="feature object properties">
+    <ResponseField name="name" type="string" required>
+      Unique name of the feature flag. URL-safe.
+    </ResponseField>
+    <ResponseField name="enabled" type="boolean" required>
+      Whether the flag is enabled in this environment. ANDed with strategy evaluation results — if `false`, the flag always evaluates to disabled regardless of strategies.
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      Flag type: `release`, `experiment`, `operational`, `kill-switch`, or `permission`.
+    </ResponseField>
+    <ResponseField name="project" type="string">
+      The project this flag belongs to.
+    </ResponseField>
+    <ResponseField name="stale" type="boolean">
+      `true` if Unleash considers this flag to have been active longer than expected for its type. Signals the flag may be ready for cleanup.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional human-readable description.
+    </ResponseField>
+    <ResponseField name="impressionData" type="boolean">
+      When `true`, SDKs should emit impression events each time this flag is evaluated.
+    </ResponseField>
+    <ResponseField name="strategies" type="object[]">
+      List of activation strategies. Strategies are OR-ed together — the flag is enabled if any strategy evaluates to true.
+
+      <Expandable title="strategy object properties">
+        <ResponseField name="name" type="string" required>
+          Strategy type name, e.g. `default`, `flexibleRollout`, `remoteAddress`, `applicationHostname`.
+        </ResponseField>
+        <ResponseField name="parameters" type="object">
+          Key-value map of strategy-specific parameters. For `flexibleRollout` this includes `rollout`, `stickiness`, and `groupId`.
+        </ResponseField>
+        <ResponseField name="constraints" type="object[]">
+          List of context constraints. All constraints in a strategy must pass for the strategy to be enabled.
+        </ResponseField>
+        <ResponseField name="segments" type="number[]">
+          List of segment IDs applied to this strategy. Segment definitions are in the top-level `segments` array (v2 response).
+        </ResponseField>
+        <ResponseField name="variants" type="object[]">
+          Strategy-level variants for A/B testing within a strategy.
+        </ResponseField>
+        <ResponseField name="disabled" type="boolean">
+          When `true`, this strategy is not evaluated and is excluded from SDK responses.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="variants" type="object[]">
+      Feature-level variants. These are the legacy variant definitions at the flag level. See strategy-level `variants` for the newer approach.
+    </ResponseField>
+    <ResponseField name="dependencies" type="object[]">
+      Parent flag dependencies. A flag with dependencies is only enabled when all parent flags are in the expected state.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="segments" type="object[]">
+  All segment definitions for this environment (v2 only). Strategies reference segments by ID. SDKs merge segment constraints into the strategy before evaluation.
+</ResponseField>
+
+<ResponseField name="query" type="object">
+  Echo of the query parameters used to build this response.
+</ResponseField>
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/client/features \
+  --header 'Authorization: *:development.your-client-token'
+```
+
+```bash cURL with namePrefix
+curl --request GET \
+  --url 'https://unleash.example.com/api/client/features?namePrefix=payment' \
+  --header 'Authorization: *:development.your-client-token'
+```
+
+```bash cURL with ETag caching
+curl --request GET \
+  --url https://unleash.example.com/api/client/features \
+  --header 'Authorization: *:development.your-client-token' \
+  --header 'If-None-Match: "abc123:42:v1"'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "version": 2,
+  "features": [
+    {
+      "name": "new.payment.flow.stripe",
+      "type": "release",
+      "enabled": true,
+      "project": "new.payment.flow",
+      "stale": false,
+      "impressionData": false,
+      "description": "New Stripe payment integration",
+      "strategies": [
+        {
+          "name": "flexibleRollout",
+          "parameters": {
+            "rollout": "50",
+            "stickiness": "userId",
+            "groupId": "new.payment.flow.stripe"
+          },
+          "constraints": [],
+          "segments": [1],
+          "variants": []
+        }
+      ],
+      "variants": []
+    }
+  ],
+  "segments": [
+    {
+      "id": 1,
+      "name": "beta-users",
+      "constraints": [
+        {
+          "contextName": "userId",
+          "operator": "IN",
+          "values": ["user-123", "user-456"]
+        }
+      ]
+    }
+  ],
+  "query": {
+    "namePrefix": null,
+    "inlineSegmentConstraints": false
+  }
+}
+```
+
+```json 304 Not Modified
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## GET /api/client/features/:featureName
+
+Returns the SDK configuration for a single feature flag. The response format is the same as a single entry from the `features` array in the bulk endpoint.
+
+<Note>
+  All SDKs should use `GET /api/client/features` to fetch all flags at startup. This single-flag endpoint exists for debugging and is not intended for use in the hot path.
+</Note>
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/client/features/new.payment.flow.stripe \
+  --header 'Authorization: *:development.your-client-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "name": "new.payment.flow.stripe",
+  "type": "release",
+  "enabled": true,
+  "project": "new.payment.flow",
+  "stale": false,
+  "impressionData": false,
+  "strategies": [
+    {
+      "name": "default",
+      "parameters": {},
+      "constraints": [],
+      "segments": []
+    }
+  ],
+  "variants": []
+}
+```
+
+</ResponseExample>
+
+---
+
+## Delta API (incremental updates)
+
+The delta API is an experimental feature (controlled by the `deltaApi` flag). When enabled, SDKs that support the Unleash Client Specification ≥ 5.2.0 can fetch incremental updates instead of downloading the full feature set on every poll.
+
+The delta response is a list of typed events that SDKs apply on top of their local state:
+
+| Event type | Description |
+|---|---|
+| `hydration` | Full snapshot. Sent on first connection or when the client's revision is too old. Contains `features` and `segments` arrays. |
+| `feature-updated` | A flag was created or its configuration changed. Contains the full updated `feature` object. |
+| `feature-removed` | A flag was archived. Contains `featureName` and `project`. |
+| `segment-updated` | A segment definition changed. Contains the full `segment` object. |
+| `segment-removed` | A segment was deleted. Contains `segmentId`. |
+
+Each event carries an `eventId` (monotonically increasing integer). SDKs should track the highest `eventId` they have processed and include it as `Unleash-Client-Revision-Id` on subsequent requests. When the server has no new events for that revision, it returns no body — the SDK keeps its current state.
+
+<RequestExample>
+
+```bash cURL (initial hydration)
+curl --request GET \
+  --url https://unleash.example.com/api/client/features \
+  --header 'Authorization: *:development.your-client-token' \
+  --header 'Unleash-Client-Specification-Version: 5.2.0'
+```
+
+```bash cURL (incremental update)
+curl --request GET \
+  --url https://unleash.example.com/api/client/features \
+  --header 'Authorization: *:development.your-client-token' \
+  --header 'Unleash-Client-Specification-Version: 5.2.0' \
+  --header 'Unleash-Client-Revision-Id: 42'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json Hydration event
+{
+  "events": [
+    {
+      "eventId": 100,
+      "type": "hydration",
+      "features": [
+        {
+          "name": "new.payment.flow.stripe",
+          "enabled": true,
+          "type": "release",
+          "project": "new.payment.flow",
+          "strategies": [],
+          "variants": []
+        }
+      ],
+      "segments": []
+    }
+  ]
+}
+```
+
+```json Incremental update
+{
+  "events": [
+    {
+      "eventId": 101,
+      "type": "feature-updated",
+      "feature": {
+        "name": "new.payment.flow.stripe",
+        "enabled": false,
+        "type": "release",
+        "project": "new.payment.flow",
+        "strategies": [],
+        "variants": []
+      }
+    },
+    {
+      "eventId": 102,
+      "type": "feature-removed",
+      "featureName": "old.legacy.flag",
+      "project": "legacy"
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/client/register
+
+Registers an SDK instance with Unleash. SDKs call this endpoint on startup so that Unleash can track which applications are running, which SDK versions they use, and which custom strategies they implement.
+
+### Request body
+
+<ParamField body="appName" type="string" required>
+  A stable identifier for the application. Should not change between SDK restarts. Example: `insurance-selector`.
+</ParamField>
+
+<ParamField body="instanceId" type="string">
+  A unique identifier for this specific running instance. For containerised workloads, two pods will have two different `instanceId` values. Example: `b77f3d13-5f48-4a7b-a3f4-a449b97ce43a`.
+</ParamField>
+
+<ParamField body="sdkVersion" type="string">
+  SDK version string in the format `unleash-client-<language>:<version>`. Example: `unleash-client-node:5.5.0`.
+</ParamField>
+
+<ParamField body="strategies" type="string[]" required>
+  List of strategy names the SDK runtime knows how to evaluate. Used to detect custom strategy gaps. Example: `["default", "gradualRollout", "myCustomStrategy"]`.
+</ParamField>
+
+<ParamField body="started" type="string | number" required>
+  When the SDK started. Either an RFC-3339 datetime string or a Unix timestamp in seconds. Example: `"2023-06-13T16:35:00.000Z"`.
+</ParamField>
+
+<ParamField body="interval" type="number" required>
+  How often (in milliseconds) the SDK polls for feature flag updates. Example: `15000`.
+</ParamField>
+
+<ParamField body="platformName" type="string">
+  The runtime platform name. Example: `.NET Core`, `JVM`.
+</ParamField>
+
+<ParamField body="platformVersion" type="string">
+  The runtime platform version. Example: `3.1`, `17.0.2`.
+</ParamField>
+
+<ParamField body="yggdrasilVersion" type="string">
+  Semantic version of the Yggdrasil evaluation engine, if used. Example: `1.0.0`.
+</ParamField>
+
+<ParamField body="specVersion" type="string">
+  The version of the Unleash client specification the SDK supports. Example: `5.2.0`.
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/client/register \
+  --header 'Authorization: *:development.your-client-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "appName": "insurance-selector",
+    "instanceId": "b77f3d13-5f48-4a7b-a3f4-a449b97ce43a",
+    "sdkVersion": "unleash-client-node:5.5.0",
+    "strategies": ["default", "flexibleRollout", "remoteAddress", "applicationHostname"],
+    "started": "2023-06-13T16:35:00.000Z",
+    "interval": 15000
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 202 Accepted
+(empty body)
+```
+
+</ResponseExample>
+
+<Note>
+  The `interval` field in the registration payload is in **milliseconds**, whereas the schema description says "seconds". The actual SDK implementations send milliseconds. Verify the value your SDK sends.
+</Note>

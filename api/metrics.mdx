@@ -1,0 +1,551 @@
+---
+title: 'Metrics API'
+description: 'API endpoints for reporting SDK usage metrics and managing registered SDK applications.'
+---
+
+Unleash collects two kinds of data from SDKs: **usage metrics** (how often each flag was evaluated) and **application registrations** (which SDKs are running and what they support). This page documents the endpoints for both.
+
+---
+
+## POST /api/client/metrics
+
+Reports feature flag evaluation counts from a backend SDK. SDKs accumulate counts locally and flush them periodically (typically every 60 seconds).
+
+<Info>
+  Requires a **CLIENT** token in the `Authorization` header. Rate limiting applies — the server enforces a configurable maximum requests-per-minute per token. Excess requests receive a `429` response.
+</Info>
+
+Successful requests return `202 Accepted`. The server processes the metrics asynchronously. If metrics reporting is globally disabled via the `disableMetrics` feature flag, the server returns `204 No Content` without storing any data.
+
+### Request body
+
+<ParamField body="appName" type="string" required>
+  The name of the application sending metrics. Should be stable across restarts. Example: `insurance-selector`.
+</ParamField>
+
+<ParamField body="instanceId" type="string">
+  Unique identifier for this running instance. Example: `application-name-dacb1234`.
+</ParamField>
+
+<ParamField body="sdkVersion" type="string">
+  SDK version string. Example: `unleash-client-java:7.0.0`.
+</ParamField>
+
+<ParamField body="platformName" type="string">
+  The runtime platform. Example: `.NET Core`, `JVM`.
+</ParamField>
+
+<ParamField body="platformVersion" type="string">
+  The runtime platform version. Example: `3.1`, `17.0.2`.
+</ParamField>
+
+<ParamField body="yggdrasilVersion" type="string">
+  Semantic version of the Yggdrasil evaluation engine, if the SDK uses one. Example: `1.0.0`.
+</ParamField>
+
+<ParamField body="specVersion" type="string">
+  The Unleash client specification version supported by the SDK. Example: `5.2.0`.
+</ParamField>
+
+<ParamField body="bucket" type="object" required>
+  The metrics bucket covering a time window (typically one hour).
+
+  <Expandable title="bucket properties" defaultOpen>
+    <ParamField body="bucket.start" type="string" required>
+      Start of the time window. ISO-8601 format. Example: `2024-01-15T10:00:00.000Z`.
+    </ParamField>
+    <ParamField body="bucket.stop" type="string" required>
+      End of the time window. ISO-8601 format. Example: `2024-01-15T11:00:00.000Z`.
+    </ParamField>
+    <ParamField body="bucket.toggles" type="object" required>
+      Map of flag names to their evaluation counts for this window. Each key is a flag name.
+
+      <Expandable title="toggle entry properties">
+        <ParamField body="bucket.toggles[name].yes" type="number">
+          Number of times the flag evaluated to `true` (enabled). Minimum: `0`.
+        </ParamField>
+        <ParamField body="bucket.toggles[name].no" type="number">
+          Number of times the flag evaluated to `false` (disabled). Minimum: `0`.
+        </ParamField>
+        <ParamField body="bucket.toggles[name].variants" type="object">
+          Map of variant name to exposure count. Only present when the flag has variants. Example: `{"blue": 6, "green": 15}`.
+        </ParamField>
+      </Expandable>
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/client/metrics \
+  --header 'Authorization: *:development.your-client-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "appName": "insurance-selector",
+    "instanceId": "application-name-dacb1234",
+    "sdkVersion": "unleash-client-node:5.5.0",
+    "bucket": {
+      "start": "2024-01-15T10:00:00.000Z",
+      "stop": "2024-01-15T11:00:00.000Z",
+      "toggles": {
+        "myCoolToggle": {
+          "yes": 25,
+          "no": 42,
+          "variants": {
+            "blue": 6,
+            "green": 15,
+            "red": 46
+          }
+        },
+        "myOtherToggle": {
+          "yes": 0,
+          "no": 100
+        }
+      }
+    }
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 202 Accepted
+(empty body)
+```
+
+```json 400 Bad Request
+{
+  "id": "bad-data",
+  "name": "BadDataError",
+  "message": "Request validation failed: ..."
+}
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/client/metrics/bulk
+
+Accepts batched metrics from Unleash Edge or other compatible aggregators. This endpoint is intended for infrastructure components that collect metrics from multiple downstream clients before forwarding to Unleash.
+
+<Info>
+  This endpoint accepts both backend client metrics and application registrations in a single request. It is tagged `Unleash Edge` and is not intended for direct SDK use.
+</Info>
+
+### Request body
+
+<ParamField body="applications" type="object[]" required>
+  List of application registration payloads from downstream SDKs. Each entry has the same structure as `POST /api/client/register`.
+</ParamField>
+
+<ParamField body="metrics" type="object[]" required>
+  List of client metrics payloads from downstream SDKs. Metrics are filtered by the environment scope of the API token calling this endpoint.
+</ParamField>
+
+<ParamField body="impactMetrics" type="object[]">
+  Custom impact metrics, if the `impactMetrics` feature flag is enabled.
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/client/metrics/bulk \
+  --header 'Authorization: *:development.your-edge-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "applications": [
+      {
+        "appName": "insurance-selector",
+        "instanceId": "pod-abc123",
+        "sdkVersion": "unleash-client-java:7.0.0",
+        "strategies": ["default", "flexibleRollout"],
+        "started": "2024-01-15T10:00:00.000Z",
+        "interval": 15000
+      }
+    ],
+    "metrics": [
+      {
+        "appName": "insurance-selector",
+        "instanceId": "pod-abc123",
+        "environment": "development",
+        "bucket": {
+          "start": "2024-01-15T10:00:00.000Z",
+          "stop": "2024-01-15T11:00:00.000Z",
+          "toggles": {
+            "my-flag": { "yes": 10, "no": 5 }
+          }
+        }
+      }
+    ]
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 202 Accepted
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/client/register
+
+Registers a backend SDK instance with Unleash on startup. Unleash uses this data to populate the **Applications** view and to detect outdated SDK versions and missing custom strategy implementations.
+
+<Info>
+  Rate limiting applies. Excess registration requests receive `429 Too Many Requests`.
+</Info>
+
+### Request body
+
+<ParamField body="appName" type="string" required>
+  A stable identifier for the application. Should not change between restarts. Example: `example-app`.
+</ParamField>
+
+<ParamField body="instanceId" type="string">
+  Unique identifier for this running process or pod. Example: `b77f3d13-5f48-4a7b-a3f4-a449b97ce43a`.
+</ParamField>
+
+<ParamField body="sdkVersion" type="string">
+  SDK version in the format `unleash-client-<language>:<version>`. Example: `unleash-client-java:7.0.0`.
+</ParamField>
+
+<ParamField body="strategies" type="string[]" required>
+  Names of all activation strategies the SDK's runtime knows how to evaluate. Unleash uses this to identify flags that rely on custom strategies not supported by this SDK. Example: `["default", "gradualRollout", "remoteAddress"]`.
+</ParamField>
+
+<ParamField body="started" type="string | number" required>
+  Startup timestamp. Either an RFC-3339 string or a Unix timestamp in seconds. Example: `"2023-06-13T16:35:00.000Z"`.
+</ParamField>
+
+<ParamField body="interval" type="number" required>
+  SDK polling interval. Example: `10000`.
+</ParamField>
+
+<ParamField body="platformName" type="string">
+  Runtime platform name. Example: `.NET Core`.
+</ParamField>
+
+<ParamField body="platformVersion" type="string">
+  Runtime platform version. Example: `3.1`.
+</ParamField>
+
+<ParamField body="yggdrasilVersion" type="string">
+  Yggdrasil engine version, if applicable. Example: `1.0.0`.
+</ParamField>
+
+<ParamField body="specVersion" type="string">
+  Unleash client specification version supported by the SDK. Example: `3.0.0`.
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/client/register \
+  --header 'Authorization: *:development.your-client-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "appName": "example-app",
+    "instanceId": "b77f3d13-5f48-4a7b-a3f4-a449b97ce43a",
+    "sdkVersion": "unleash-client-node:5.5.0",
+    "strategies": ["default", "flexibleRollout", "remoteAddress", "applicationHostname"],
+    "started": "2023-06-13T16:35:00.000Z",
+    "interval": 15000,
+    "specVersion": "5.2.0"
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 202 Accepted
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## GET /api/admin/metrics/applications
+
+Returns all registered applications known to Unleash. Applications appear here either because an SDK called `POST /api/client/register` or because they were created manually in the admin UI.
+
+<Info>
+  Requires an **ADMIN** token or a user session with appropriate permissions.
+</Info>
+
+### Query parameters
+
+<ParamField query="query" type="string">
+  Search by application name.
+</ParamField>
+
+<ParamField query="offset" type="number" default="0">
+  Pagination offset.
+</ParamField>
+
+<ParamField query="limit" type="number" default="1000">
+  Maximum number of results. Maximum allowed: `1000`.
+</ParamField>
+
+<ParamField query="sortBy" type="string">
+  Field to sort by.
+</ParamField>
+
+<ParamField query="sortOrder" type="string">
+  Sort direction: `asc` or `desc`.
+</ParamField>
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/admin/metrics/applications \
+  --header 'Authorization: *:*.your-admin-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "applications": [
+    {
+      "appName": "insurance-selector",
+      "sdkVersion": "unleash-client-node:5.5.0",
+      "strategies": ["default", "flexibleRollout"],
+      "description": "Customer-facing insurance product selector",
+      "url": "https://github.com/example/insurance-selector",
+      "color": "#3B82F6",
+      "icon": "insurance",
+      "createdAt": "2024-01-10T08:00:00.000Z"
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## GET /api/admin/metrics/applications/:appName
+
+Returns detailed information about a single registered application.
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/admin/metrics/applications/insurance-selector \
+  --header 'Authorization: *:*.your-admin-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "appName": "insurance-selector",
+  "sdkVersion": "unleash-client-node:5.5.0",
+  "strategies": ["default", "flexibleRollout", "remoteAddress"],
+  "description": "Customer-facing insurance product selector",
+  "url": "https://github.com/example/insurance-selector",
+  "instances": [
+    {
+      "instanceId": "b77f3d13-5f48-4a7b-a3f4-a449b97ce43a",
+      "sdkVersion": "unleash-client-node:5.5.0",
+      "clientIp": "10.0.0.5",
+      "lastSeen": "2024-01-15T11:30:00.000Z",
+      "createdAt": "2024-01-10T08:00:00.000Z"
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## GET /api/admin/metrics/applications/:appName/overview
+
+Returns an overview of the specified application including environment-level activity data.
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/admin/metrics/applications/insurance-selector/overview \
+  --header 'Authorization: *:*.your-admin-token'
+```
+
+</RequestExample>
+
+---
+
+## GET /api/admin/metrics/instances/:appName/environment/:environment
+
+Returns the SDK instances for a given application and environment that have reported activity in the last 24 hours.
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/admin/metrics/instances/insurance-selector/environment/production \
+  --header 'Authorization: *:*.your-admin-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "instances": [
+    {
+      "instanceId": "pod-abc-123",
+      "sdkVersion": "unleash-client-java:7.0.0",
+      "clientIp": "10.0.1.10",
+      "lastSeen": "2024-01-15T11:45:00.000Z"
+    },
+    {
+      "instanceId": "pod-abc-456",
+      "sdkVersion": "unleash-client-java:7.0.0",
+      "clientIp": "10.0.1.11",
+      "lastSeen": "2024-01-15T11:44:00.000Z"
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## GET /api/admin/metrics/sdks/outdated
+
+Returns a list of SDK versions that Unleash considers outdated, along with the applications using them.
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://unleash.example.com/api/admin/metrics/sdks/outdated \
+  --header 'Authorization: *:*.your-admin-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "sdks": [
+    {
+      "sdkVersion": "unleash-client-node:4.0.0",
+      "applications": ["old-service", "legacy-app"]
+    }
+  ]
+}
+```
+
+</ResponseExample>
+
+---
+
+## POST /api/admin/metrics/applications/:appName
+
+Creates or updates application metadata in the Unleash admin UI. This is used by the Unleash UI's application editing form, not by SDKs directly.
+
+Requires the `UPDATE_APPLICATION` permission.
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://unleash.example.com/api/admin/metrics/applications/insurance-selector \
+  --header 'Authorization: *:*.your-admin-token' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "appName": "insurance-selector",
+    "strategies": ["default"],
+    "description": "Updated description",
+    "url": "https://github.com/example/insurance-selector",
+    "color": "#10B981",
+    "icon": "shield"
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 202 Accepted
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## DELETE /api/admin/metrics/applications/:appName
+
+Deletes a registered application and all associated instance records from Unleash. Returns `200 OK` whether or not the application existed.
+
+Requires the `UPDATE_APPLICATION` permission.
+
+<RequestExample>
+
+```bash cURL
+curl --request DELETE \
+  --url https://unleash.example.com/api/admin/metrics/applications/old-service \
+  --header 'Authorization: *:*.your-admin-token'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+(empty body)
+```
+
+</ResponseExample>
+
+---
+
+## Deprecated endpoints
+
+The following admin metrics endpoints were removed in Unleash v5 and return `410 Gone`:
+
+| Endpoint | Reason |
+|---|---|
+| `GET /api/admin/metrics/seen-toggles` | Replaced by per-flag metrics in the feature flag detail view. |
+| `GET /api/admin/metrics/feature-toggles` | Replaced by per-flag metrics in the feature flag detail view. |
+
+---
+
+## Rate limiting
+
+The metrics and registration endpoints are rate-limited per token. Default limits:
+
+| Endpoint | Default limit |
+|---|---|
+| `POST /api/client/metrics` | Configurable via `clientMetricsMaxPerMinute` |
+| `POST /api/client/register` | Configurable via `clientRegisterMaxPerMinute` |
+| `POST /api/frontend/client/metrics` | Configurable via `frontendMetricsMaxPerMinute` |
+| `POST /api/frontend/client/register` | Configurable via `frontendRegisterMaxPerMinute` |
+
+Responses include standard rate limit headers (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`). When the limit is exceeded the server returns `429 Too Many Requests`.

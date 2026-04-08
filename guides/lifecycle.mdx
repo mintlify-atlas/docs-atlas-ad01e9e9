@@ -1,0 +1,183 @@
+---
+title: Feature flag lifecycle
+description: Understand the five lifecycle stages of a feature flag in Unleash, how stages are detected automatically from SDK metrics, how to mark flags as complete, and how to manage technical debt.
+---
+
+Every feature flag in Unleash moves through a lifecycle from creation to retirement. Tracking this lifecycle gives teams visibility into which flags are in active use, which are awaiting production traffic, and which have outlived their purpose and should be cleaned up.
+
+## Lifecycle stages
+
+Unleash defines five lifecycle stages:
+
+| Stage | Description |
+|---|---|
+| `initial` | The flag has been created but has not yet received any SDK evaluation metrics. |
+| `pre-live` | The flag has received metrics from at least one non-production environment. |
+| `live` | The flag is enabled and receiving metrics from a production environment. |
+| `completed` | The flag's purpose is fulfilled. It has been marked as complete with a resolution status. |
+| `archived` | The flag has been archived and is no longer in active use. |
+
+The stages form a progression, but Unleash determines the _current_ stage using a priority order rather than a strict sequence. The priority (highest first) is:
+
+```
+archived > completed > live > pre-live > initial
+```
+
+This means if a flag has ever been `live` and is then archived, the current stage shown is `archived`. If a flag has received metrics in both development and production, it shows `live` rather than `pre-live`.
+
+## How Unleash detects lifecycle stages automatically
+
+Unleash listens to SDK metric events emitted by connected clients to advance flags through lifecycle stages without manual intervention.
+
+**`initial` → `pre-live`:**
+When Unleash receives client metrics for a flag from any environment (regardless of type), it records that the flag has entered `pre-live`. This happens the first time a connected SDK reports evaluation counts for the flag.
+
+**`pre-live` → `live`:**
+When Unleash receives client metrics for a flag from a **production-type** environment, _and_ the flag is currently **enabled** in that environment, the flag transitions to `live`.
+
+The relevant logic from the lifecycle service:
+
+```typescript
+// Any environment receiving metrics → pre-live
+await this.stageReceivedMetrics(features, 'pre-live');
+
+// Production environment + flag enabled → live
+if (env.type === 'production') {
+  const enabledFeatures = featureEnv
+    .filter((feature) => feature.enabled)
+    .map((feature) => feature.featureName);
+  await this.stageReceivedMetrics(enabledFeatures, 'live');
+}
+```
+
+Unleash processes these transitions in bulk when metrics arrive from SDK clients, keeping the overhead minimal regardless of the number of flags in your instance.
+
+**`*` → `archived`:**
+When a flag is archived through the UI or API, Unleash immediately records the `archived` stage. When a flag is revived (unarchived), its lifecycle resets to `initial`.
+
+**`*` → `completed`:**
+The `completed` stage is always set manually. See [Marking a flag as complete](#marking-a-flag-as-complete).
+
+<Note>
+Lifecycle stage transitions are recorded in the feature's lifecycle history. You can retrieve the full history (all stages with timestamps) via `GET /api/admin/projects/:projectId/features/:featureName/lifecycle`. The current stage shown in the UI is derived from this history using the priority order above.
+</Note>
+
+## Moving between stages manually vs automatically
+
+| Transition | Automatic | Manual |
+|---|---|---|
+| `initial` | On flag creation | — |
+| `pre-live` | On first SDK metrics from any environment | — |
+| `live` | On SDK metrics from production (flag enabled) | — |
+| `completed` | — | Via UI or `POST .../lifecycle/complete` |
+| `archived` | On archive action | Archiving the flag |
+
+The only stage you explicitly control is `completed`. All other transitions happen automatically as your SDK clients send metrics back to Unleash.
+
+## Marking a flag as complete
+
+When a flag has fulfilled its purpose — whether you kept the behavior or discarded it — mark it as complete. This signals to your team that the flag should be cleaned up.
+
+<Steps>
+  <Step title="Open the flag">
+    Navigate to the flag's detail page in the Unleash UI.
+  </Step>
+  <Step title="Mark as complete">
+    Click **Mark as complete** in the lifecycle section.
+  </Step>
+  <Step title="Choose a resolution">
+    Select one of the two resolution statuses:
+
+    - **Kept** — The feature is now the default behavior. The flag code path that was gated should be kept and the flag removed from the codebase.
+    - **Discarded** — The experiment or feature was not successful. The code path behind the flag should be removed.
+
+    You can optionally set a `statusValue` — a free-text note providing additional context (e.g., which variant won, or a link to the decision record).
+  </Step>
+  <Step title="Archive the flag">
+    After the code cleanup is done, archive the flag. This transitions the lifecycle to `archived` and removes the flag from the active flag list.
+  </Step>
+</Steps>
+
+To revert a flag from `completed` back to its previous state (e.g., if you need to resume an experiment), use the **Mark as uncompleted** action. This calls `POST .../lifecycle/uncomplete` which deletes the `completed` stage record.
+
+**API example:**
+
+```bash
+# Mark a flag as completed (kept)
+curl -X POST \
+  https://your-unleash.example.com/api/admin/projects/my-project/features/checkout-v2/lifecycle/complete \
+  -H 'Authorization: YOUR_ADMIN_API_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{"status": "kept", "statusValue": "Variant B won. Keeping new checkout as default."}'
+
+# Mark a flag as uncompleted
+curl -X POST \
+  https://your-unleash.example.com/api/admin/projects/my-project/features/checkout-v2/lifecycle/uncomplete \
+  -H 'Authorization: YOUR_ADMIN_API_TOKEN'
+```
+
+## Stale flags and potentially stale flags
+
+Unleash tracks two staleness states independently of the lifecycle system:
+
+**Stale (`stale: true`):**
+A flag is marked stale manually by a team member, or automatically by Unleash based on the flag's type and age. The expected maximum lifetimes by type are:
+
+| Flag type | Expected lifetime |
+|---|---|
+| `release` | 40 days |
+| `experiment` | 40 days |
+| `operational` | 7 days |
+| `kill-switch` | No expiry |
+| `permission` | No expiry |
+
+When a `release` flag has been active for more than 40 days without reaching the `completed` stage, Unleash marks it as **potentially stale** and surfaces it in the stale flags report.
+
+**Potentially stale vs stale:**
+- **Potentially stale** — Unleash automatically detects the flag may have exceeded its expected lifetime based on type and `createdAt`. This is a warning, not a definitive state.
+- **Stale** — A team member has explicitly confirmed the flag is stale by calling the stale API or clicking **Mark as stale** in the UI.
+
+<Tip>
+Review stale flags regularly. A high number of stale flags in your project is a signal that your team is accumulating technical debt.
+</Tip>
+
+## Managing technical debt with lifecycle tracking
+
+Flags that linger in production create technical debt. The longer a flag lives, the more code branches accumulate and the harder it becomes to understand the intended permanent behavior.
+
+**Signs of lifecycle debt:**
+- Many flags stuck in `pre-live` or `live` with no progression toward `completed`.
+- Flags created months ago with a `release` type but no `completed` marker.
+- Archived flags that were never cleaned up from the codebase.
+
+Unleash surfaces this through:
+- The **stale flags** indicator on the flag list.
+- The **lifecycle stage** column, sortable and filterable.
+- The **potentially stale** badge on individual flags.
+
+**Workflow to reduce debt:**
+1. Run a monthly review of flags in `live` stage older than your team's agreed maximum lifetime.
+2. For each flag, decide: keep, discard, or extend with a documented reason.
+3. Mark decided flags as `completed` with the appropriate resolution.
+4. Remove the flag from the codebase in a follow-up PR.
+5. Archive the flag in Unleash once the code is removed.
+
+## Best practices
+
+**Timebox flags at creation.** When you create a flag, set a reminder or a ticket for the expected cleanup date. A `release` flag for a two-week sprint should have a cleanup task in the same sprint or the next one.
+
+**Set expectations on completion.** Before a flag goes to production, agree on what "done" means: a specific metric threshold, a date, or a decision by a stakeholder. Document this in the flag's description.
+
+**Use flag type to communicate intent.** A `kill-switch` communicates "this may live forever." A `release` flag communicates "this should be cleaned up after launch." Choosing the right type sets shared expectations with your team.
+
+**Prefer archiving over deletion.** Archived flags remain in the audit log and lifecycle history. Permanently deleting a flag removes all record of it. Archive first; delete only when you are certain no one will need to reference the flag's history.
+
+**Automate staleness alerts.** Use the Unleash API to query flags in the `live` stage older than your threshold and send alerts to Slack or your issue tracker.
+
+```bash
+# Example: List all live flags in a project
+curl -s \
+  https://your-unleash.example.com/api/admin/search/features?project=my-project \
+  -H 'Authorization: YOUR_ADMIN_API_TOKEN' \
+  | jq '[.features[] | select(.lifecycle.stage == "live")]'
+```

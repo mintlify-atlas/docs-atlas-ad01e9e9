@@ -1,0 +1,321 @@
+---
+title: 'Self-hosting'
+description: 'Deploy Unleash to a production server using Docker Compose or Node.js, and configure it with environment variables.'
+---
+
+This guide covers deploying Unleash to a persistent server. The [quickstart](/quickstart) is suitable for local development; this guide covers the additional steps and configuration required for a production deployment.
+
+## Requirements
+
+| Requirement | Version |
+|---|---|
+| Node.js | 22 or later |
+| PostgreSQL | 13 or later (15 recommended) |
+
+Unleash is distributed as:
+
+- A Docker image: `unleashorg/unleash-server` (recommended for most deployments).
+- An npm package: `unleash` (for programmatic embedding or running from source).
+
+## Option 1: Docker Compose
+
+<Steps>
+
+<Step title="Create a docker-compose.yml">
+
+The following is based on the official `docker-compose.yml` from the Unleash repository. Adjust passwords and secrets before deploying.
+
+```yaml docker-compose.yml
+services:
+  web:
+    image: unleashorg/unleash-server:latest
+    ports:
+      - "4242:4242"
+    environment:
+      DATABASE_URL: "postgres://postgres:CHANGE_ME@db/unleash"
+      DATABASE_SSL: "false"
+      UNLEASH_SECRET: "CHANGE_ME_TO_A_LONG_RANDOM_STRING"
+      LOG_LEVEL: "warn"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:4242/health || exit 1
+      interval: 1s
+      timeout: 1m
+      retries: 5
+      start_period: 15s
+
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: "unleash"
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "CHANGE_ME"
+    volumes:
+      - unleash-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=postgres", "--host=127.0.0.1", "--port=5432"]
+      interval: 2s
+      timeout: 1m
+      retries: 5
+      start_period: 10s
+
+volumes:
+  unleash-db-data:
+```
+
+<Warning>
+The official `docker-compose.yml` in the repository uses `POSTGRES_HOST_AUTH_METHOD: "trust"` (no password) and insecure API tokens. Do not use that file for production. The example above adds a password, a volume for persistence, and a custom `UNLEASH_SECRET`.
+</Warning>
+
+</Step>
+
+<Step title="Start the stack">
+
+```bash
+docker compose up -d
+```
+
+Verify the server is healthy:
+
+```bash
+curl http://localhost:4242/health
+```
+
+</Step>
+
+<Step title="Create API tokens">
+
+Log in at `http://your-host:4242` with username `admin` and password `unleash4all`, then go to **Admin settings → API access** to create properly scoped tokens for your applications.
+
+<Warning>
+Change the default admin password immediately after your first login.
+</Warning>
+
+</Step>
+
+</Steps>
+
+## Option 2: Running from source with Node.js
+
+Use this approach when you want to embed Unleash inside your own Node.js application or need more control over the startup process.
+
+<Steps>
+
+<Step title="Clone and install dependencies">
+
+```bash
+git clone git@github.com:Unleash/unleash.git
+cd unleash
+npm install
+```
+
+</Step>
+
+<Step title="Set environment variables">
+
+Export the required environment variables (see the full reference below):
+
+```bash
+export DATABASE_URL="postgres://postgres:password@localhost:5432/unleash"
+export PORT=4242
+export UNLEASH_SECRET="a-long-random-string"
+```
+
+</Step>
+
+<Step title="Run database migrations and start the server">
+
+```bash
+npm run build
+node dist/server.js
+```
+
+Alternatively, use the programmatic API from `unleash`:
+
+```javascript server.js
+const { start } = require('unleash');
+
+start({
+  databaseUrl: process.env.DATABASE_URL,
+  server: {
+    port: 4242,
+    secret: process.env.UNLEASH_SECRET,
+  },
+}).then((unleash) => {
+  console.log(`Unleash started on port ${unleash.app.get('port')}`);
+});
+```
+
+The `start()` function runs database migrations automatically before starting the HTTP server.
+
+</Step>
+
+</Steps>
+
+## Environment variables
+
+Unleash is configured through environment variables. The table below lists the most important ones, derived from `src/lib/create-config.ts`.
+
+### Database
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | — | Full PostgreSQL connection string. Takes precedence over individual `DATABASE_*` variables. Example: `postgres://user:pass@host:5432/dbname`. |
+| `DATABASE_HOST` | — | PostgreSQL host. |
+| `DATABASE_PORT` | `5432` | PostgreSQL port. |
+| `DATABASE_NAME` | `unleash` | Database name. |
+| `DATABASE_USERNAME` | — | Database user. |
+| `DATABASE_PASSWORD` | — | Database password. |
+| `DATABASE_SSL` | — | JSON object or `false`. Controls SSL mode for the database connection. Example: `{"rejectUnauthorized": true}`. |
+| `DATABASE_SCHEMA` | `public` | PostgreSQL schema. |
+| `DATABASE_POOL_MIN` | `0` | Minimum connection pool size. |
+| `DATABASE_POOL_MAX` | `4` | Maximum connection pool size. |
+| `DATABASE_DISABLE_MIGRATION` | `false` | Set to `true` to skip automatic schema migrations on startup. |
+
+### Server
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `4242` | HTTP port. Also settable as `HTTP_PORT`. |
+| `HTTP_HOST` | — | Host interface to bind (e.g. `0.0.0.0`). |
+| `UNLEASH_URL` | `http://localhost:4242` | The public URL of this Unleash instance. Used in email links and SDK configuration hints. |
+| `UNLEASH_SECRET` | `super-secret` | Session signing secret. **Must be changed in production.** Use a long random string. |
+| `BASE_URI_PATH` | — | Mount Unleash under a sub-path (e.g. `/unleash`). |
+| `LOG_LEVEL` | `error` | Log verbosity: `debug`, `info`, `warn`, or `error`. |
+| `SECURE_HEADERS` | `false` | Set to `true` to enable OWASP secure headers (HTTPS-only mode). |
+| `GRACEFUL_SHUTDOWN_ENABLE` | `true` | Enable graceful shutdown on `SIGTERM`. |
+| `GRACEFUL_SHUTDOWN_TIMEOUT` | `1000` | Milliseconds to wait for in-flight requests before forcing shutdown. |
+
+### Authentication
+
+| Variable | Default | Description |
+|---|---|---|
+| `AUTH_TYPE` | `open-source` | Authentication type. Options: `open-source`, `demo`, `enterprise`, `hosted`, `custom`, `none`. |
+| `UNLEASH_DEFAULT_ADMIN_USERNAME` | — | Override the default admin username. |
+| `UNLEASH_DEFAULT_ADMIN_PASSWORD` | — | Override the default admin password. |
+| `AUTH_ENABLE_API_TOKEN` | `true` | Set to `false` to disable API token authentication. |
+
+### Token initialization
+
+| Variable | Description |
+|---|---|
+| `INIT_BACKEND_API_TOKENS` | Comma-separated list of backend API tokens to create on startup. Example: `default:development.my-token`. |
+| `INIT_FRONTEND_API_TOKENS` | Comma-separated list of frontend API tokens to create on startup. |
+| `INIT_ADMIN_API_TOKENS` | Comma-separated list of admin API tokens to create on startup. |
+
+### Sessions
+
+| Variable | Default | Description |
+|---|---|---|
+| `SESSION_TTL_HOURS` | `48` | Session lifetime in hours. |
+| `SESSION_CLEAR_SITE_DATA_ON_LOGOUT` | `true` | Clear browser site data on logout. |
+| `MAX_PARALLEL_SESSIONS` | `5` (OSS) / `100` (Enterprise) | Maximum concurrent sessions per user. |
+
+### Email (optional)
+
+| Variable | Default | Description |
+|---|---|---|
+| `EMAIL_HOST` | — | SMTP host. Required to send password reset and invite emails. |
+| `EMAIL_PORT` | `587` | SMTP port. |
+| `EMAIL_SECURE` | `false` | Use TLS for SMTP. |
+| `EMAIL_USER` | — | SMTP username. |
+| `EMAIL_PASSWORD` | — | SMTP password. |
+| `EMAIL_SENDER` | `Unleash <noreply@getunleash.io>` | From address for outbound emails. |
+
+### Rate limiting
+
+| Variable | Default | Description |
+|---|---|---|
+| `SIMPLE_LOGIN_LIMIT_PER_MINUTE` | `10` | Maximum login attempts per minute. |
+| `CREATE_USER_RATE_LIMIT_PER_MINUTE` | `20` | Maximum user creation requests per minute. |
+| `PASSWORD_RESET_LIMIT_PER_MINUTE` | `1` | Maximum password reset requests per minute. |
+| `CLIENT_METRICS_RATE_LIMIT_PER_MINUTE` | `6000` | Maximum SDK metrics submissions per minute. |
+
+## Health check
+
+Unleash exposes a health endpoint at `/health`:
+
+```bash
+curl http://localhost:4242/health
+```
+
+A healthy server responds with HTTP 200 and:
+
+```json
+{"health":"GOOD"}
+```
+
+Use this endpoint in load balancer health checks and container orchestration readiness probes. The `docker-compose.yml` also uses it to determine when the server is ready to accept traffic:
+
+```yaml
+healthcheck:
+  test: wget --no-verbose --tries=1 --spider http://localhost:4242/health || exit 1
+  interval: 1s
+  timeout: 1m
+  retries: 5
+  start_period: 15s
+```
+
+## Production considerations
+
+### HTTPS and secure headers
+
+Terminate TLS at a reverse proxy (nginx, Caddy, or a cloud load balancer) in front of Unleash. Once TLS is in place, enable secure headers:
+
+```bash
+SECURE_HEADERS=true
+```
+
+This sets OWASP-recommended `Strict-Transport-Security`, `X-Content-Type-Options`, and related headers on all responses.
+
+### Session secret
+
+The `UNLEASH_SECRET` environment variable signs session cookies. Set it to a long, randomly generated string and keep it consistent across restarts and replicas. Changing it invalidates all existing sessions.
+
+```bash
+UNLEASH_SECRET=$(openssl rand -hex 32)
+```
+
+### Database connection pool
+
+The default pool size (`DATABASE_POOL_MAX=4`) is appropriate for a single-instance deployment. For high-traffic deployments, tune the pool:
+
+```bash
+DATABASE_POOL_MIN=2
+DATABASE_POOL_MAX=10
+```
+
+### Environments
+
+Set `UNLEASH_URL` to the public URL of your instance so that generated links in emails and UI hints are correct:
+
+```bash
+UNLEASH_URL=https://unleash.example.com
+```
+
+### Multiple instances
+
+Unleash can run as multiple instances behind a load balancer. All instances must share the same PostgreSQL database and the same `UNLEASH_SECRET` value. Session state is stored in the database by default, so sessions are shared across instances.
+
+<Note>
+When running multiple instances, disable automatic migrations to avoid race conditions, and run migrations separately as part of your deployment pipeline: `DATABASE_DISABLE_MIGRATION=true`.
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Understand Unleash architecture and the difference between open source and Enterprise.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create your first feature flag and connect an SDK.
+  </Card>
+  <Card title="Configuration reference" href="https://docs.getunleash.io/deploy/configuring-unleash" icon="gear">
+    Complete reference for all Unleash configuration options.
+  </Card>
+  <Card title="Migration guide" href="https://docs.getunleash.io/deploy/migration_guide" icon="arrow-up">
+    Upgrade from a previous major version of Unleash.
+  </Card>
+</CardGroup>

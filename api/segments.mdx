@@ -1,0 +1,460 @@
+---
+title: 'Segments API'
+description: 'Create, read, update, and delete reusable constraint sets (segments) in Unleash.'
+---
+
+Segments are named, reusable sets of [constraints](/concepts/activation-strategies#strategy-constraints) that you can attach to multiple strategies. When a segment changes, all strategies using it are updated automatically.
+
+<Note>
+  All requests require an admin API token in the `Authorization` header.
+</Note>
+
+The base path for all segment endpoints is:
+
+```
+/api/admin/segments
+```
+
+---
+
+## Constraint schema
+
+Both segments and strategies share the same constraint format.
+
+<ResponseField name="contextName" type="string" required>
+  The Unleash context field to evaluate, e.g. `userId`, `appName`, `environment`, or any custom context field.
+</ResponseField>
+
+<ResponseField name="operator" type="string" required>
+  Comparison operator. Available operators:
+
+  | Operator | Applies to | Description |
+  |----------|------------|-------------|
+  | `IN` | string | Context value is in the provided `values` list. |
+  | `NOT_IN` | string | Context value is not in the provided `values` list. |
+  | `STR_CONTAINS` | string | Context value contains the `value` substring. |
+  | `STR_STARTS_WITH` | string | Context value starts with `value`. |
+  | `STR_ENDS_WITH` | string | Context value ends with `value`. |
+  | `NUM_EQ` | number | Context value equals `value` numerically. |
+  | `NUM_GT` | number | Context value is greater than `value`. |
+  | `NUM_GTE` | number | Context value is greater than or equal to `value`. |
+  | `NUM_LT` | number | Context value is less than `value`. |
+  | `NUM_LTE` | number | Context value is less than or equal to `value`. |
+  | `DATE_BEFORE` | date | Context value (as ISO 8601) is before `value`. |
+  | `DATE_AFTER` | date | Context value (as ISO 8601) is after `value`. |
+  | `SEMVER_EQ` | semver | Context value equals `value` as a semantic version. |
+  | `SEMVER_GT` | semver | Context value is greater than `value` as a semantic version. |
+  | `SEMVER_LT` | semver | Context value is less than `value` as a semantic version. |
+</ResponseField>
+
+<ResponseField name="values" type="string[]">
+  List of values for multi-value operators (`IN`, `NOT_IN`). Use `values` for these operators.
+</ResponseField>
+
+<ResponseField name="value" type="string">
+  Single value for scalar operators (`NUM_GT`, `DATE_AFTER`, `SEMVER_EQ`, etc.). Use `value` for these operators.
+</ResponseField>
+
+<ResponseField name="caseInsensitive" type="boolean">
+  When `true`, string comparisons ignore letter case. Defaults to `false`.
+</ResponseField>
+
+<ResponseField name="inverted" type="boolean">
+  When `true`, the evaluated result is negated — a constraint that would normally pass now fails, and vice versa. Defaults to `false`.
+</ResponseField>
+
+---
+
+## List all segments
+
+Returns all segments in the Unleash instance.
+
+```
+GET /api/admin/segments
+```
+
+**Response fields**
+
+<ResponseField name="segments" type="object[]" required>
+  Array of segment objects.
+  <Expandable title="segment properties">
+    <ResponseField name="id" type="integer" required>
+      Unique numeric ID of the segment.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Segment name.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional description.
+    </ResponseField>
+    <ResponseField name="constraints" type="object[]" required>
+      The constraint rules that make up this segment. See [constraint schema](#constraint-schema).
+    </ResponseField>
+    <ResponseField name="project" type="string">
+      Project this segment is scoped to, if any. `null` for global segments.
+    </ResponseField>
+    <ResponseField name="createdBy" type="string">
+      Username or email of the user who created the segment.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of creation.
+    </ResponseField>
+    <ResponseField name="usedInFeatures" type="integer">
+      Number of feature flags currently using this segment (including pending change requests).
+    </ResponseField>
+    <ResponseField name="usedInProjects" type="integer">
+      Number of projects currently using this segment.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl https://unleash.example.com/api/admin/segments \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "segments": [
+    {
+      "id": 1,
+      "name": "beta-users",
+      "description": "Users willing to help us test and build new features.",
+      "constraints": [
+        {
+          "contextName": "userId",
+          "operator": "IN",
+          "values": ["user-1", "user-2", "user-3"],
+          "inverted": false,
+          "caseInsensitive": false
+        }
+      ],
+      "project": null,
+      "createdBy": "admin@example.com",
+      "createdAt": "2023-07-05T12:56:00.000Z",
+      "usedInFeatures": 3,
+      "usedInProjects": 2
+    }
+  ]
+}
+```
+
+---
+
+## Create a segment
+
+Creates a new segment.
+
+```
+POST /api/admin/segments
+```
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  A unique name for the segment.
+</ParamField>
+
+<ParamField body="constraints" type="object[]" required>
+  One or more constraint objects that define which users match the segment. See [constraint schema](#constraint-schema).
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description of the segment's purpose.
+</ParamField>
+
+<ParamField body="project" type="string">
+  Restrict the segment to a specific project. Omit or set to `null` for a global segment available to all projects.
+</ParamField>
+
+Returns `201 Created` with the new segment in the body and a `Location` header pointing to the created resource.
+
+```bash
+curl -X POST https://unleash.example.com/api/admin/segments \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "beta-users",
+    "description": "Users willing to help us test and build new features.",
+    "constraints": [
+      {
+        "contextName": "userId",
+        "operator": "IN",
+        "values": ["user-1", "user-2", "user-3"],
+        "inverted": false,
+        "caseInsensitive": false
+      }
+    ]
+  }'
+```
+
+```json
+{
+  "id": 1,
+  "name": "beta-users",
+  "description": "Users willing to help us test and build new features.",
+  "constraints": [
+    {
+      "contextName": "userId",
+      "operator": "IN",
+      "values": ["user-1", "user-2", "user-3"],
+      "inverted": false,
+      "caseInsensitive": false
+    }
+  ],
+  "project": null,
+  "createdBy": "admin@example.com",
+  "createdAt": "2023-07-05T12:56:00.000Z",
+  "usedInFeatures": 0,
+  "usedInProjects": 0
+}
+```
+
+---
+
+## Get a segment
+
+Returns a single segment by its numeric ID.
+
+```
+GET /api/admin/segments/:id
+```
+
+```bash
+curl https://unleash.example.com/api/admin/segments/1 \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "id": 1,
+  "name": "beta-users",
+  "description": "Users willing to help us test and build new features.",
+  "constraints": [
+    {
+      "contextName": "userId",
+      "operator": "IN",
+      "values": ["user-1", "user-2", "user-3"],
+      "inverted": false,
+      "caseInsensitive": false
+    }
+  ],
+  "project": null,
+  "createdBy": "admin@example.com",
+  "createdAt": "2023-07-05T12:56:00.000Z",
+  "usedInFeatures": 3,
+  "usedInProjects": 2
+}
+```
+
+---
+
+## Update a segment
+
+Replaces the content of an existing segment. `name` and `constraints` are required. If `project` is not provided, it is set to `null`.
+
+```
+PUT /api/admin/segments/:id
+```
+
+<Warning>
+  This is a full replacement. Omitting `project` resets the segment to a global segment, removing any project scope it previously had.
+</Warning>
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Updated segment name.
+</ParamField>
+
+<ParamField body="constraints" type="object[]" required>
+  Updated list of constraint objects. Replaces all existing constraints.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Updated description.
+</ParamField>
+
+<ParamField body="project" type="string">
+  Project scope. Omit or set to `null` to make the segment global.
+</ParamField>
+
+Returns `204 No Content` on success.
+
+```bash
+curl -X PUT https://unleash.example.com/api/admin/segments/1 \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "beta-users",
+    "description": "Internal beta testers.",
+    "constraints": [
+      {
+        "contextName": "userId",
+        "operator": "IN",
+        "values": ["user-1", "user-2", "user-3", "user-4"],
+        "inverted": false,
+        "caseInsensitive": false
+      }
+    ]
+  }'
+```
+
+---
+
+## Delete a segment
+
+Permanently deletes a segment by its ID.
+
+```
+DELETE /api/admin/segments/:id
+```
+
+<Warning>
+  A segment that is currently in use by one or more strategies cannot be deleted. The API returns `409 Conflict` in this case. Remove the segment from all strategies before deleting it.
+</Warning>
+
+Returns `204 No Content` on success, or `409 Conflict` if the segment is still in use.
+
+```bash
+curl -X DELETE https://unleash.example.com/api/admin/segments/1 \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+---
+
+## Get strategies using a segment
+
+Returns all strategies that reference the specified segment.
+
+```
+GET /api/admin/segments/:id/strategies
+```
+
+```bash
+curl https://unleash.example.com/api/admin/segments/1/strategies \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "strategies": [
+    {
+      "id": "6b5157cb-343a-41e7-bfa3-7b4ec3044840",
+      "projectId": "default",
+      "featureName": "disable-comments",
+      "strategyName": "flexibleRollout",
+      "environment": "production"
+    }
+  ],
+  "changeRequestStrategies": []
+}
+```
+
+---
+
+## Get segments for a strategy
+
+Returns all segments attached to the specified strategy.
+
+```
+GET /api/admin/segments/strategies/:strategyId
+```
+
+```bash
+curl "https://unleash.example.com/api/admin/segments/strategies/6b5157cb-343a-41e7-bfa3-7b4ec3044840" \
+  -H "Authorization: YOUR_ADMIN_TOKEN"
+```
+
+```json
+{
+  "segments": [
+    {
+      "id": 1,
+      "name": "beta-users",
+      "description": "Internal beta testers.",
+      "constraints": [
+        {
+          "contextName": "userId",
+          "operator": "IN",
+          "values": ["user-1", "user-2"],
+          "inverted": false,
+          "caseInsensitive": false
+        }
+      ],
+      "project": null,
+      "createdBy": "admin@example.com",
+      "createdAt": "2023-07-05T12:56:00.000Z"
+    }
+  ]
+}
+```
+
+---
+
+## Update segments on a strategy
+
+Sets the exact list of segments attached to a strategy. Any segments previously attached but not in the provided list are removed.
+
+```
+POST /api/admin/segments/strategies
+```
+
+**Request body**
+
+<ParamField body="projectId" type="string" required>
+  The project the strategy belongs to.
+</ParamField>
+
+<ParamField body="environmentId" type="string" required>
+  The environment the strategy belongs to.
+</ParamField>
+
+<ParamField body="strategyId" type="string" required>
+  The UUID of the strategy to update.
+</ParamField>
+
+<ParamField body="segmentIds" type="number[]" required>
+  The complete list of segment IDs to attach to the strategy. Pass an empty array to remove all segments.
+</ParamField>
+
+Returns `201 Created` with the updated segments list.
+
+<Tip>
+  This endpoint requires `UPDATE_FEATURE_STRATEGY` permission for the specified project and environment.
+</Tip>
+
+```bash
+curl -X POST https://unleash.example.com/api/admin/segments/strategies \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "projectId": "default",
+    "environmentId": "production",
+    "strategyId": "6b5157cb-343a-41e7-bfa3-7b4ec3044840",
+    "segmentIds": [1, 2]
+  }'
+```
+
+---
+
+## Validate a segment name
+
+Checks whether a given segment name is already in use. Returns `204 No Content` if the name is available, or `409 Conflict` if it already exists.
+
+```
+POST /api/admin/segments/validate
+```
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  The segment name to check.
+</ParamField>
+
+```bash
+curl -X POST https://unleash.example.com/api/admin/segments/validate \
+  -H "Authorization: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "beta-users"}'
+```

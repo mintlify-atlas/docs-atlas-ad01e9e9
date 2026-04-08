@@ -1,122 +1,116 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Unleash",
+  "theme": "palm",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#214651",
+    "light": "#8ca4a4",
+    "dark": "#e9eef0"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/5f0f4f03-bf88-486c-9b9b-eb21f0bd041e.jpg",
+  "logo": {
+    "light": "https://media.brand.dev/e441dc0a-e2e2-4064-9b97-ab0ea18dd97b.svg",
+    "dark": "https://media.brand.dev/e441dc0a-e2e2-4064-9b97-ab0ea18dd97b.svg"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/Unleash/unleash"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/Unleash/unleash"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
+              "introduction",
               "quickstart",
-              "development"
+              "self-hosting"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/feature-flags",
+              "concepts/activation-strategies",
+              "concepts/environments",
+              "concepts/projects-and-segments"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Using Unleash",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "guides/managing-flags",
+              "guides/gradual-rollouts",
+              "guides/variants",
+              "guides/lifecycle"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Integrations",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "integrations/overview",
+              "integrations/slack",
+              "integrations/datadog",
+              "integrations/webhooks"
+            ]
+          },
+          {
+            "group": "SDKs",
+            "pages": [
+              "sdks/overview",
+              "sdks/server-side",
+              "sdks/client-side"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Overview",
             "pages": [
-              "api-reference/introduction"
+              "api/introduction",
+              "api/authentication"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Feature Flags",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/features",
+              "api/strategies",
+              "api/variants",
+              "api/segments"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "api/projects",
+              "api/environments",
+              "api/users",
+              "api/api-tokens"
+            ]
+          },
+          {
+            "group": "Client APIs",
+            "pages": [
+              "api/client-features",
+              "api/frontend-api",
+              "api/metrics"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

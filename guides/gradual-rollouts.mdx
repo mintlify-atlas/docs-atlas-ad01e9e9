@@ -1,0 +1,236 @@
+---
+title: Gradual rollouts
+description: Roll out features progressively to a percentage of users using the flexible rollout strategy, with stickiness, constraints, and safe rollback.
+---
+
+Gradual rollout lets you release a feature to an increasing percentage of your users rather than all at once. This reduces risk: if a problem appears, you can roll back to 0% immediately without a deployment.
+
+## When to use gradual rollout
+
+Use the gradual rollout strategy when you want to:
+
+- Validate that a new feature works correctly in production before exposing it to everyone.
+- Reduce blast radius by limiting exposure during the initial release.
+- Collect metrics on a subset of users before a full launch.
+- Gate access by a stable audience (same user always gets the same experience).
+
+Gradual rollout is not the right tool when you want to A/B test different variations — use [variants](/guides/variants) in addition to gradual rollout for that. For pinning specific users, combine `flexibleRollout` with a `userId` constraint.
+
+## Setting up a gradual rollout strategy
+
+<Steps>
+  <Step title="Open a feature flag">
+    Navigate to the flag in your project and select the environment where you want to configure the rollout.
+  </Step>
+  <Step title="Add a Gradual rollout strategy">
+    Click **Add strategy** and select **Gradual rollout** from the list.
+  </Step>
+  <Step title="Set the rollout percentage">
+    Use the percentage slider or type a value between `0` and `100`. A value of `0` means no users see the feature; `100` means all users see it.
+
+    Internally, Unleash uses the strategy name `flexibleRollout` with a `rollout` parameter. The default is `100` if not specified.
+  </Step>
+  <Step title="Choose a stickiness field">
+    Select which context field determines user grouping. See [Stickiness options](#stickiness-options) below for details.
+  </Step>
+  <Step title="Set the group ID (optional)">
+    The group ID is used together with the stickiness value to hash users into buckets. It defaults to the flag name. Change it only if you want multiple flags to share the same bucket distribution (so that users who see flag A also see flag B).
+  </Step>
+  <Step title="Save the strategy">
+    Click **Save strategy**. The rollout takes effect immediately for the selected environment.
+  </Step>
+</Steps>
+
+## Stickiness options
+
+Stickiness determines which context field Unleash uses to compute the hash that assigns a user to a bucket. The same input always produces the same bucket, so a user consistently sees or does not see a feature across sessions and devices.
+
+| Stickiness | Behavior |
+|---|---|
+| `userId` | Uses the authenticated user's ID. Best for logged-in users — the same user always lands in the same bucket. |
+| `sessionId` | Uses the current session ID. The same browser session gets a consistent experience, but a user may see different results across sessions. |
+| `random` | Generates a new random value for every evaluation. Use only when you explicitly want non-sticky behavior (e.g., load testing). |
+| Custom context field | Any field in your Unleash context (e.g., `organizationId`, `deviceId`, `country`). |
+| `default` | Unleash picks `userId` if present, falls back to `sessionId`, then to `random`. |
+
+<Tip>
+For most production rollouts, use `userId`. It gives you the most predictable behavior and prevents a user from switching between the old and new experience mid-session.
+</Tip>
+
+<Note>
+The project can configure a default stickiness field. When a gradual rollout strategy is created without an explicit stickiness value, Unleash uses the project default.
+</Note>
+
+## Combining gradual rollout with constraints
+
+Constraints let you restrict a gradual rollout to a subset of your audience before the percentage calculation is applied. The constraint acts as a prerequisite gate.
+
+**Example: rolling out only to users in the US**
+
+1. Add a gradual rollout strategy at 20%.
+2. Add a constraint: `country IN [US]`.
+
+With this configuration, only users whose context includes `country = US` are eligible for the rollout, and of those, 20% will see the feature.
+
+**Example: rolling out to beta users first**
+
+Add a constraint: `userGroup IN [beta]`. Set rollout to 100% to ensure all beta users see the feature, then add a second strategy without the constraint at a lower percentage for general traffic.
+
+Multiple strategies in one environment are evaluated with OR logic — if any strategy returns `true`, the flag is enabled.
+
+## Increasing rollout percentage incrementally
+
+A common pattern for safe rollouts:
+
+1. Start at **5%** for the first day. Monitor error rates and key metrics.
+2. Increase to **25%** if no regressions appear.
+3. Increase to **50%**, then **100%** on subsequent days.
+
+To update the percentage:
+
+1. Open the flag and select the environment.
+2. Click the edit icon on the gradual rollout strategy.
+3. Adjust the slider.
+4. Save.
+
+The change takes effect at the next SDK poll interval (typically within 10–30 seconds for server-side SDKs and 15 seconds for front-end SDKs).
+
+## Monitoring rollout with metrics
+
+Unleash records `yes` (enabled) and `no` (disabled) counts per feature per environment. These metrics appear in the flag's detail page under each environment tab.
+
+The `featureEnvironmentSchema` exposes:
+
+```typescript
+yes: number  // evaluations that returned true
+no: number   // evaluations that returned false
+lastSeenAt: string | null  // timestamp of most recent metric collection
+```
+
+Use these counts to verify that the rollout percentage is producing the expected split. For a 10% rollout with 1,000 evaluations, expect roughly 100 `yes` and 900 `no`.
+
+<Note>
+Metric counts are aggregated on a rolling window. They do not represent unique users — the same user triggering multiple evaluations counts multiple times.
+</Note>
+
+## Rollback: reducing to 0% immediately
+
+If you need to stop a rollout instantly:
+
+1. Open the strategy and set the percentage to **0%**, or
+2. Disable the flag in the environment by toggling the environment switch off.
+
+Setting to 0% keeps the strategy in place (useful if you want to resume later). Disabling the environment toggle is faster for a full emergency stop — the flag evaluates to `false` for all users regardless of strategies.
+
+<Warning>
+Disabling an environment in production disables the flag for 100% of users immediately at the next SDK poll. Make sure this is the intended behavior before toggling.
+</Warning>
+
+## Real-world example: rolling out a new payment flow
+
+Suppose you have a new checkout experience and want to roll it out gradually to your logged-in users.
+
+**Unleash configuration:**
+- Flag name: `checkout-v2-experience`
+- Type: `release`
+- Strategy: Gradual rollout, 10%, stickiness = `userId`
+
+**Client-side evaluation (JavaScript SDK):**
+
+<Tabs>
+  <Tab title="JavaScript (Node.js)">
+    ```javascript
+    import { initialize } from 'unleash-client';
+
+    const unleash = initialize({
+      url: 'https://your-unleash.example.com/api',
+      appName: 'checkout-service',
+      customHeaders: { Authorization: 'YOUR_SERVER_SIDE_API_TOKEN' },
+    });
+
+    unleash.on('synchronized', () => {
+      const userId = getCurrentUser().id;
+
+      const isEnabled = unleash.isEnabled('checkout-v2-experience', {
+        userId: String(userId),
+      });
+
+      if (isEnabled) {
+        renderCheckoutV2();
+      } else {
+        renderCheckoutV1();
+      }
+    });
+    ```
+  </Tab>
+  <Tab title="Python">
+    ```python
+    from UnleashClient import UnleashClient
+
+    client = UnleashClient(
+        url="https://your-unleash.example.com/api",
+        app_name="checkout-service",
+        custom_headers={"Authorization": "YOUR_SERVER_SIDE_API_TOKEN"},
+    )
+    client.initialize_client()
+
+    user_id = str(get_current_user().id)
+    context = {"userId": user_id}
+
+    if client.is_enabled("checkout-v2-experience", context):
+        render_checkout_v2()
+    else:
+        render_checkout_v1()
+    ```
+  </Tab>
+  <Tab title="Java">
+    ```java
+    UnleashConfig config = UnleashConfig.builder()
+        .appName("checkout-service")
+        .instanceId("instance-1")
+        .unleashAPI("https://your-unleash.example.com/api")
+        .apiKey("YOUR_SERVER_SIDE_API_TOKEN")
+        .build();
+
+    Unleash unleash = new DefaultUnleash(config);
+
+    UnleashContext context = UnleashContext.builder()
+        .userId(String.valueOf(currentUser.getId()))
+        .build();
+
+    if (unleash.isEnabled("checkout-v2-experience", context)) {
+        renderCheckoutV2();
+    } else {
+        renderCheckoutV1();
+    }
+    ```
+  </Tab>
+  <Tab title="Go">
+    ```go
+    import unleash "github.com/Unleash/unleash-client-go/v3"
+
+    unleash.Initialize(
+        unleash.WithUrl("https://your-unleash.example.com/api"),
+        unleash.WithAppName("checkout-service"),
+        unleash.WithCustomHeaders(http.Header{
+            "Authorization": {"YOUR_SERVER_SIDE_API_TOKEN"},
+        }),
+    )
+
+    ctx := context.Background()
+    unleashCtx := unleash.NewContext(
+        unleash.WithUserId(strconv.Itoa(currentUser.ID)),
+    )
+
+    if unleash.IsEnabled("checkout-v2-experience", unleash.WithContext(unleashCtx)) {
+        renderCheckoutV2()
+    } else {
+        renderCheckoutV1()
+    }
+    ```
+  </Tab>
+</Tabs>
+
+Because stickiness is set to `userId`, the same user always lands in the same bucket. At 10% rollout, users with a hash of their `userId` + `checkout-v2-experience` that falls in the bottom 10% of the distribution will see the new checkout. The remaining 90% see the old one.
+
+When you are satisfied with the metrics, increase the rollout percentage to 25%, 50%, and finally 100%.

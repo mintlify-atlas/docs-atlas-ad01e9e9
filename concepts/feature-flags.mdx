@@ -1,0 +1,168 @@
+---
+title: 'Feature flags'
+description: 'Learn what feature flags are, the five types Unleash supports, how their lifecycle works, and best practices for keeping technical debt under control.'
+---
+
+A **feature flag** (also called a feature toggle) is a conditional in your code that lets you turn functionality on or off at runtime without deploying new code. Instead of shipping a change to every user at once, you gate it behind a flag and control who sees it from the Unleash UI or API.
+
+```typescript
+// SDK evaluation — no deploy needed to change behavior
+if (unleash.isEnabled('new-checkout-flow')) {
+  renderNewCheckout();
+} else {
+  renderLegacyCheckout();
+}
+```
+
+## Flag types
+
+Every flag in Unleash has a **type** that communicates intent, drives lifetime expectations, and determines when a flag is considered stale.
+
+<AccordionGroup>
+  <Accordion title="Release">
+    Used to enable trunk-based development for teams practicing Continuous Delivery. Release flags wrap new features so they can be merged to main and deployed before they are ready to go live.
+
+    **Default lifetime:** 40 days. Flags older than this are marked potentially stale.
+
+    ```json
+    { "type": "release" }
+    ```
+  </Accordion>
+
+  <Accordion title="Kill switch">
+    Used to gracefully degrade system functionality in an emergency. A kill switch is normally **on** and is flipped **off** to disable a problematic feature path quickly.
+
+    **Default lifetime:** none (kill switches are permanent controls).
+
+    ```json
+    { "type": "kill-switch" }
+    ```
+
+    <Warning>
+      Kill switches should always stay in your codebase long-term. Do not archive them unless you are removing the protected code path entirely.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Experiment">
+    Used to perform multivariate or A/B testing. Experiment flags route different users to different code paths so you can measure impact before deciding which variant to ship permanently.
+
+    **Default lifetime:** 40 days.
+
+    ```json
+    { "type": "experiment" }
+    ```
+  </Accordion>
+
+  <Accordion title="Operational">
+    Used to control operational aspects of system behavior, such as enabling a dark-launch, switching between data sources, or controlling cache behavior. Operational flags tend to have short lifecycles once a rollout stabilizes.
+
+    **Default lifetime:** 7 days.
+
+    ```json
+    { "type": "operational" }
+    ```
+  </Accordion>
+
+  <Accordion title="Permission">
+    Used to change the features or product experience that certain users receive, for example to gate access to a paid tier or a beta program. Permission flags are typically permanent controls tied to entitlements.
+
+    **Default lifetime:** none.
+
+    ```json
+    { "type": "permission" }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Flag lifecycle
+
+Unleash tracks each flag through a set of **lifecycle stages**. The current stage is stored on the flag and updated automatically as usage signals are received.
+
+| Stage | Description |
+|---|---|
+| `initial` | Flag was just created; no metrics received yet. |
+| `pre-live` | Flag has received metrics but has not been enabled in production. |
+| `live` | Flag is enabled in production and receiving traffic. |
+| `completed` | Rollout is done; flag is no longer needed. Has a sub-status of `kept` or `discarded`. |
+| `archived` | Flag has been archived and is no longer evaluated. |
+
+<Note>
+  A flag enters `live` automatically once Unleash detects it is enabled in your production environment and has usage metrics. You do not need to update this manually.
+</Note>
+
+## Tags and organization
+
+Tags are free-form labels you attach to flags to make them easier to find and filter. A single flag can carry multiple tags.
+
+```json
+{
+  "name": "new-checkout-flow",
+  "tags": [
+    { "type": "simple", "value": "checkout-squad" },
+    { "type": "simple", "value": "q3-release" }
+  ]
+}
+```
+
+Use tags to group flags by team, initiative, or release milestone. Tags are visible in the flag list and can be used as filter criteria in the Unleash UI.
+
+## Dependencies
+
+Flags can declare **parent dependencies**: a flag only evaluates as enabled when its parent flag is also enabled (and optionally resolves to a specific variant).
+
+```json
+{
+  "dependencies": [
+    {
+      "feature": "new-payments-platform",
+      "enabled": true
+    }
+  ]
+}
+```
+
+This is useful when a child feature only makes sense if a parent capability is already active.
+
+## Stale flags and technical debt
+
+Unleash automatically marks a flag as **potentially stale** when it exceeds the expected lifetime for its type. Stale flags accumulate technical debt: unused code paths, extra test surface, and cognitive overhead for engineers.
+
+The `stale` field on a flag is set to `true` when Unleash determines the flag has outlived its expected lifetime based on its type.
+
+<Tip>
+  Review your project's **technical debt score** regularly. It ranges from 0 to 100 and reflects the proportion of flags that are stale or potentially stale. A lower score means less debt.
+</Tip>
+
+**Best practices to avoid flag debt:**
+
+- Choose the correct flag **type** when creating a flag so Unleash can track the right lifetime.
+- Set a cleanup reminder or link to a tracking issue using the `links` field.
+- Archive flags as soon as the code they guard has been cleaned up.
+- Review stale flags in each sprint as part of normal housekeeping.
+- Use the collaborators list to identify who last changed a flag and follow up with them.
+
+## Flag schema reference
+
+The full flag schema is defined in `src/lib/openapi/spec/feature-schema.ts`. Key fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | Unique identifier for the flag. |
+| `type` | `string` | One of `release`, `kill-switch`, `experiment`, `operational`, `permission`. |
+| `description` | `string` | Human-readable description of the flag's purpose. |
+| `enabled` | `boolean` | Whether the flag is enabled in the current environment. |
+| `stale` | `boolean` | `true` if the flag has exceeded its expected lifetime. |
+| `archived` | `boolean` | `true` if the flag has been archived. |
+| `lifecycle.stage` | `string` | Current lifecycle stage. |
+| `tags` | `array` | List of tags attached to the flag. |
+| `dependencies` | `array` | Parent flags this flag depends on. |
+| `impressionData` | `boolean` | Whether impression data collection is enabled. |
+
+<CardGroup cols={2}>
+  <Card title="Activation strategies" href="/concepts/activation-strategies">
+    Learn how to control who sees a flag using built-in and custom strategies.
+  </Card>
+  <Card title="Environments" href="/concepts/environments">
+    Understand how flags maintain independent state per environment.
+  </Card>
+</CardGroup>

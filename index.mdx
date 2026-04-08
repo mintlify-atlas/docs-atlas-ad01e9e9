@@ -1,97 +1,92 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Welcome to Unleash"
+description: "The open-source feature management platform that lets you deploy code safely, test with real users, and release with confidence."
 ---
 
-## Setting up
+Unleash is an open-source feature flag platform trusted by thousands of teams worldwide. Ship faster by decoupling your deployments from releases, run A/B experiments, gradually roll out features, and instantly kill switches when something goes wrong — all without redeploying.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get Unleash running locally and check your first feature flag in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Core Concepts" icon="book" href="/concepts/feature-flags">
+    Understand feature flags, strategies, environments, and projects.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="SDK Reference" icon="code" href="/sdks/overview">
+    Connect your app using one of 15+ official SDKs for any language.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="terminal" href="/api/introduction">
+    Automate everything with Unleash's REST API.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Get started in three steps
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Run Unleash locally">
+    Start Unleash and a Postgres database with a single command using Docker Compose:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+    ```bash
+    git clone https://github.com/Unleash/unleash.git
+    cd unleash
+    docker compose up -d
+    ```
 
-## Need inspiration?
+    Then open [http://localhost:4242](http://localhost:4242) and log in with `admin` / `unleash4all`.
+  </Step>
+  <Step title="Create a feature flag">
+    In the Unleash UI, navigate to your project, click **New feature flag**, give it a name like `my-first-flag`, and enable it in the development environment.
+  </Step>
+  <Step title="Check the flag in your code">
+    Install an SDK and check the flag state in your application:
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    <CodeGroup>
+    ```bash Node.js
+    npm install unleash-client
+    ```
+    ```bash Java (Maven)
+    # Add to pom.xml: io.getunleash:unleash-client-java
+    ```
+    ```bash Python
+    pip install UnleashClient
+    ```
+    </CodeGroup>
+
+    ```javascript Node.js
+    const { initialize } = require('unleash-client');
+
+    const unleash = initialize({
+      url: 'http://localhost:4242/api/',
+      appName: 'my-app',
+      customHeaders: { Authorization: 'default:development.unleash-insecure-api-token' },
+    });
+
+    unleash.on('ready', () => {
+      if (unleash.isEnabled('my-first-flag')) {
+        console.log('Feature is enabled!');
+      }
+    });
+    ```
+  </Step>
+</Steps>
+
+## What you can do with Unleash
+
+<CardGroup cols={2}>
+  <Card title="Gradual rollouts" icon="chart-line" href="/guides/gradual-rollouts">
+    Roll out features to a percentage of users and increase confidence before full release.
+  </Card>
+  <Card title="A/B testing with variants" icon="flask" href="/guides/variants">
+    Serve different variants to different users and measure which performs best.
+  </Card>
+  <Card title="Environment management" icon="layer-group" href="/concepts/environments">
+    Separate development, staging, and production flag states cleanly.
+  </Card>
+  <Card title="Integrations" icon="plug" href="/integrations/overview">
+    Connect Unleash to Slack, Datadog, Microsoft Teams, and more.
+  </Card>
+</CardGroup>
+
+<Tip>
+  Looking for a hosted solution? [Try Unleash Enterprise](https://www.getunleash.io/plans/enterprise-payg) for change requests, SSO, RBAC, and dedicated support.
+</Tip>

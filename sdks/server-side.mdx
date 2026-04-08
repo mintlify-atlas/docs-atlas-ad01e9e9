@@ -1,0 +1,347 @@
+---
+title: 'Server-side SDKs'
+description: 'Integrate Unleash into backend services using a server-side SDK. Server-side SDKs connect directly to the Unleash API, fetch all flag configurations, and evaluate strategies locally.'
+---
+
+Server-side SDKs are designed for backend services, APIs, and server-rendered applications. They communicate directly with the Unleash API, download the full feature flag configuration (strategies, constraints, variants, and segments), and evaluate every flag locally — without an additional network hop per evaluation.
+
+## When to use a server-side SDK
+
+Use a server-side SDK when your code runs in a trusted environment with access to a backend API token:
+
+- REST APIs and microservices
+- Background workers and batch jobs
+- Server-rendered web applications (Next.js SSR, Rails, Django, etc.)
+- CLI tools and scripts
+
+<Warning>
+Do not use a server-side SDK in browser code or mobile apps. Backend API tokens grant read access to all flag configurations, including internal strategy details that should not be exposed to end users. Use a [client-side SDK](/sdks/client-side) instead.
+</Warning>
+
+## How server-side SDKs work
+
+1. On startup, the SDK calls `GET /api/client/features` using a backend API token to fetch the full flag configuration.
+2. The response (`clientFeaturesSchema`) contains an array of feature flags, each with its strategies, variants, dependencies, and associated segments.
+3. The SDK stores the configuration in memory and evaluates flags synchronously using the provided context.
+4. A background thread re-polls the endpoint (default: every 15 seconds) to pick up changes.
+5. After each polling interval, the SDK flushes accumulated usage metrics to `POST /api/client/metrics` in one-hour buckets, reporting how many times each flag evaluated to `true` or `false` and which variants were served.
+
+## API token format
+
+Server-side SDKs authenticate with a backend API token. Tokens are scoped to a project and environment:
+
+```
+default:development.unleash-insecure-api-token
+```
+
+The format is `[project]:[environment].[secret]`. Use the `Authorization` header:
+
+```
+Authorization: <your-api-token>
+```
+
+## Setup examples
+
+<Tabs>
+  <Tab title="Node.js">
+
+**Install**
+
+<CodeGroup>
+
+```bash npm
+npm install unleash-client
+```
+
+```bash yarn
+yarn add unleash-client
+```
+
+</CodeGroup>
+
+**Basic usage**
+
+```javascript
+const { initialize } = require('unleash-client');
+
+const unleash = initialize({
+  url: 'https://your-unleash.example.com/api/',
+  appName: 'my-node-app',
+  customHeaders: { Authorization: 'API_TOKEN' },
+});
+
+unleash.on('ready', () => {
+  if (unleash.isEnabled('my-feature')) {
+    console.log('Feature is enabled');
+  } else {
+    console.log('Feature is disabled');
+  }
+});
+
+unleash.on('error', (err) => {
+  console.error('Unleash error:', err);
+});
+```
+
+**Passing context per request**
+
+```javascript
+app.get('/api/resource', (req, res) => {
+  const context = {
+    userId: req.user.id,
+    sessionId: req.sessionID,
+    remoteAddress: req.ip,
+    properties: {
+      plan: req.user.subscriptionPlan,
+    },
+  };
+
+  if (unleash.isEnabled('new-dashboard', context)) {
+    res.json({ dashboard: 'v2' });
+  } else {
+    res.json({ dashboard: 'v1' });
+  }
+});
+```
+
+  </Tab>
+  <Tab title="Python">
+
+**Install**
+
+<CodeGroup>
+
+```bash pip
+pip install UnleashClient
+```
+
+```bash poetry
+poetry add UnleashClient
+```
+
+</CodeGroup>
+
+**Basic usage**
+
+```python
+from UnleashClient import UnleashClient
+
+client = UnleashClient(
+    url="https://your-unleash.example.com/api/",
+    app_name="my-python-app",
+    custom_headers={'Authorization': 'API_TOKEN'}
+)
+
+client.initialize_client()
+
+if client.is_enabled("my-feature"):
+    print("Feature is enabled")
+else:
+    print("Feature is disabled")
+```
+
+**Passing context per request**
+
+```python
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+@app.get("/api/resource")
+def get_resource():
+    context = {
+        "userId": request.user.id,
+        "sessionId": request.cookies.get("session_id"),
+        "remoteAddress": request.remote_addr,
+        "properties": {
+            "plan": request.user.subscription_plan,
+        },
+    }
+
+    if client.is_enabled("new-dashboard", context):
+        return jsonify({"dashboard": "v2"})
+    return jsonify({"dashboard": "v1"})
+```
+
+  </Tab>
+  <Tab title="Java">
+
+**Install**
+
+<CodeGroup>
+
+```xml Maven (pom.xml)
+<dependency>
+    <groupId>io.getunleash</groupId>
+    <artifactId>unleash-client-java</artifactId>
+    <version>LATEST</version>
+</dependency>
+```
+
+```groovy Gradle (build.gradle)
+implementation 'io.getunleash:unleash-client-java:LATEST'
+```
+
+</CodeGroup>
+
+**Basic usage**
+
+```java
+import io.getunleash.DefaultUnleash;
+import io.getunleash.Unleash;
+import io.getunleash.util.UnleashConfig;
+
+UnleashConfig config = UnleashConfig.newBuilder()
+    .appName("my-java-app")
+    .instanceId("my-instance")
+    .unleashAPI("https://your-unleash.example.com/api/")
+    .apiKey("API_TOKEN")
+    .build();
+
+Unleash unleash = new DefaultUnleash(config);
+
+boolean enabled = unleash.isEnabled("my-feature");
+```
+
+**Passing context per request**
+
+```java
+import io.getunleash.UnleashContext;
+
+UnleashContext context = UnleashContext.newBuilder()
+    .userId("user-123")
+    .sessionId("session-abc")
+    .remoteAddress("203.0.113.5")
+    .addProperty("plan", "enterprise")
+    .build();
+
+boolean enabled = unleash.isEnabled("new-dashboard", context);
+```
+
+  </Tab>
+</Tabs>
+
+## Passing context
+
+The Unleash context determines how activation strategies are evaluated for a given request or operation. The standard context fields are:
+
+| Field | Description |
+|---|---|
+| `userId` | The ID of the current user. Used for gradual rollout stickiness and `userId`-based constraints. |
+| `sessionId` | The current session ID. Used for gradual rollout by session. |
+| `remoteAddress` | The client's IP address. Used by `remoteAddress` strategies. |
+| `appName` | The application name. Set at SDK initialization and rarely overridden. |
+| `properties` | A `string → string` map for custom context fields used in custom strategies and constraints. |
+
+You can pass context as a second argument to `isEnabled()` and `getVariant()`. In server-side SDKs you typically build a new context object per incoming request so that user-specific targeting works correctly.
+
+## Bootstrapping
+
+If your application cannot afford any delay in flag evaluation (e.g., it must evaluate flags before the first HTTP response), you can bootstrap the SDK with a snapshot of flag data.
+
+Most server-side SDKs accept a `bootstrap` option that pre-populates the in-memory cache before the initial network fetch:
+
+<Tabs>
+  <Tab title="Node.js">
+
+```javascript
+const { initialize } = require('unleash-client');
+const bootstrapFlags = require('./flags-snapshot.json');
+
+const unleash = initialize({
+  url: 'https://your-unleash.example.com/api/',
+  appName: 'my-node-app',
+  customHeaders: { Authorization: 'API_TOKEN' },
+  bootstrap: { data: bootstrapFlags },
+});
+
+// isEnabled() works immediately without waiting for 'ready'
+console.log(unleash.isEnabled('my-feature'));
+```
+
+  </Tab>
+  <Tab title="Java">
+
+```java
+import io.getunleash.repository.ToggleBootstrapFileProvider;
+
+UnleashConfig config = UnleashConfig.newBuilder()
+    .appName("my-java-app")
+    .unleashAPI("https://your-unleash.example.com/api/")
+    .apiKey("API_TOKEN")
+    .toggleBootstrapProvider(new ToggleBootstrapFileProvider("/etc/unleash/bootstrap.json"))
+    .build();
+
+Unleash unleash = new DefaultUnleash(config);
+```
+
+  </Tab>
+</Tabs>
+
+<Tip>
+Generate a bootstrap snapshot by calling `GET /api/client/features` and saving the response to a file that is bundled with your application image. Refresh the snapshot during your CI/CD build to keep it reasonably up to date.
+</Tip>
+
+## Getting variants
+
+Variants let you return different values for users in different experiment groups. Use `getVariant()` alongside `isEnabled()`:
+
+<Tabs>
+  <Tab title="Node.js">
+
+```javascript
+const variant = unleash.getVariant('my-feature', context);
+
+if (variant.enabled) {
+  // variant.name: 'blue' | 'green' | 'red' | etc.
+  // variant.payload: { type: 'json' | 'string' | 'csv' | 'number', value: string }
+  console.log('Serving variant:', variant.name);
+  if (variant.payload) {
+    const config = JSON.parse(variant.payload.value);
+  }
+}
+```
+
+  </Tab>
+  <Tab title="Python">
+
+```python
+variant = client.get_variant("my-feature", context)
+
+if variant["enabled"]:
+    print("Serving variant:", variant["name"])
+    if variant.get("payload"):
+        import json
+        config = json.loads(variant["payload"]["value"])
+```
+
+  </Tab>
+  <Tab title="Java">
+
+```java
+import io.getunleash.Variant;
+
+Variant variant = unleash.getVariant("my-feature", context);
+
+if (variant.isEnabled()) {
+    System.out.println("Serving variant: " + variant.getName());
+    variant.getPayload().ifPresent(payload -> {
+        System.out.println("Payload: " + payload.getValue());
+    });
+}
+```
+
+  </Tab>
+</Tabs>
+
+## Metrics
+
+Server-side SDKs automatically report usage metrics. Each SDK accumulates counts of `yes` (enabled) and `no` (disabled) evaluations per flag, broken down by variant, and posts them to Unleash in one-hour buckets. No additional configuration is needed.
+
+The metrics payload (`clientMetricsSchema`) includes:
+- `appName` — the application reporting metrics
+- `instanceId` — a per-process identifier
+- `bucket.start` / `bucket.stop` — the time window
+- `bucket.toggles` — per-flag counts of `yes`, `no`, and variant exposures
+
+Metrics power the **Flag health** view in the Unleash UI and help identify stale flags.

@@ -1,0 +1,243 @@
+---
+title: 'Activation strategies'
+description: 'Understand the built-in activation strategies in Unleash, how constraints filter them further, and how multiple strategies combine to determine flag evaluation.'
+---
+
+An **activation strategy** defines the rules that determine whether a feature flag evaluates to enabled for a given request context. Each strategy is attached to a flag in a specific environment and is evaluated by the Unleash SDK at runtime.
+
+A flag can have **multiple strategies**. If any strategy evaluates to `true`, the flag is enabled for that context (OR logic). Disabled strategies are not evaluated and are not sent to SDKs.
+
+```json
+{
+  "name": "flexibleRollout",
+  "parameters": {
+    "rollout": "25",
+    "stickiness": "userId",
+    "groupId": "new-checkout-flow"
+  },
+  "constraints": [],
+  "segments": []
+}
+```
+
+## Built-in strategies
+
+Unleash ships with several built-in strategies. The strategy name used in the API matches the internal identifier shown below.
+
+<AccordionGroup>
+  <Accordion title="default — on for everyone">
+    **API name:** `default`
+
+    The simplest strategy. It always returns `true`, meaning the flag is enabled for every user in every context. Use it when you want a flag that is globally on with no conditions.
+
+    ```json
+    {
+      "name": "default",
+      "parameters": {}
+    }
+    ```
+
+    <Note>
+      The `default` strategy has no parameters. Enabling a flag with this strategy and no constraints makes it active for all traffic.
+    </Note>
+  </Accordion>
+
+  <Accordion title="flexibleRollout — gradual percentage rollout">
+    **API name:** `flexibleRollout`
+
+    Enables the flag for a percentage of users. Stickiness controls how the percentage is applied so users get a consistent experience across requests.
+
+    | Parameter | Type | Description |
+    |---|---|---|
+    | `rollout` | `percentage` | Integer from 0 to 100. |
+    | `stickiness` | `string` | `default`, `userId`, `sessionId`, `random`, or any custom context field. |
+    | `groupId` | `string` | Groups related flags so the same users are selected across them. Defaults to the flag name. |
+
+    **Stickiness options:**
+    - `default` — uses `userId` if present, otherwise `sessionId`, otherwise random.
+    - `userId` — stable for logged-in users across sessions.
+    - `sessionId` — stable for the duration of a browser session.
+    - `random` — a new random decision on every evaluation (no stickiness).
+    - Any custom context field name — stable on that field value.
+
+    ```json
+    {
+      "name": "flexibleRollout",
+      "parameters": {
+        "rollout": "25",
+        "stickiness": "userId",
+        "groupId": "new-checkout-flow"
+      }
+    }
+    ```
+
+    <Tip>
+      `flexibleRollout` is the recommended strategy for graduated rollouts. It replaces the older `gradualRolloutUserId`, `gradualRolloutSessionId`, and `gradualRolloutRandom` strategies, which are deprecated as of v5.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="remoteAddress — IP address allowlist">
+    **API name:** `remoteAddress`
+
+    Enables the flag only for requests originating from a specific set of IP addresses or CIDR ranges. Useful for internal tooling or allowing specific offices or CI environments to access a feature.
+
+    | Parameter | Type | Description |
+    |---|---|---|
+    | `IPs` | `list` | Comma-separated list of IP addresses or CIDR ranges. |
+
+    ```json
+    {
+      "name": "remoteAddress",
+      "parameters": {
+        "IPs": "10.0.0.0/8, 192.168.1.42"
+      }
+    }
+    ```
+
+    The evaluation compares `context.remoteAddress` against each entry in the list. CIDR subnet matching is supported for IPv4.
+  </Accordion>
+
+  <Accordion title="applicationHostname — hostname allowlist">
+    **API name:** `applicationHostname`
+
+    Enables the flag only for SDK clients running on hosts whose hostname matches the provided list. Useful for dark launches on specific servers before a full rollout.
+
+    | Parameter | Type | Description |
+    |---|---|---|
+    | `hostNames` | `list` | Comma-separated list of hostnames. Case-insensitive. |
+
+    ```json
+    {
+      "name": "applicationHostname",
+      "parameters": {
+        "hostNames": "app-server-01, app-server-02"
+      }
+    }
+    ```
+
+    The hostname is resolved from the `HOSTNAME` environment variable or the OS hostname at SDK startup.
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+  The legacy strategies `gradualRolloutUserId`, `gradualRolloutSessionId`, and `gradualRolloutRandom` are deprecated. Use `flexibleRollout` with the appropriate `stickiness` value instead. Existing flags using these strategies continue to work, but new flags should use `flexibleRollout`.
+</Note>
+
+## Custom strategies
+
+If the built-in strategies do not cover your use case, you can define **custom strategies** in Unleash and implement them in your SDK.
+
+1. Create the strategy definition in the Unleash UI or API, specifying its name and parameters schema.
+2. Register the strategy implementation in your SDK client.
+3. Attach the strategy to a flag like any built-in strategy.
+
+```typescript
+// Example custom strategy implementation (Node.js SDK)
+class BetaUsersStrategy extends UnleashStrategy {
+  constructor() {
+    super('betaUsers');
+  }
+
+  isEnabled(parameters, context) {
+    const betaList = (parameters.userIds || '').split(',').map(s => s.trim());
+    return betaList.includes(context.userId);
+  }
+}
+
+unleash.use(new BetaUsersStrategy());
+```
+
+The SDK calls `isEnabled` with the strategy parameters from Unleash and the current evaluation context.
+
+## Strategy constraints
+
+A **constraint** is an additional rule attached to a strategy that must be satisfied for the strategy to return `true`. Constraints narrow down a strategy using context field values.
+
+```json
+{
+  "contextName": "appName",
+  "operator": "IN",
+  "values": ["my-app", "my-other-app"],
+  "caseInsensitive": false,
+  "inverted": false
+}
+```
+
+### Constraint operators
+
+| Operator | Applies to | Description |
+|---|---|---|
+| `IN` | string | Context value is in the list. |
+| `NOT_IN` | string | Context value is not in the list. |
+| `STR_CONTAINS` | string | Context value contains the substring. |
+| `STR_STARTS_WITH` | string | Context value starts with the prefix. |
+| `STR_ENDS_WITH` | string | Context value ends with the suffix. |
+| `NUM_EQ` | number | Context value equals the number. |
+| `NUM_GT` | number | Context value is greater than the number. |
+| `NUM_GTE` | number | Context value is greater than or equal to the number. |
+| `NUM_LT` | number | Context value is less than the number. |
+| `NUM_LTE` | number | Context value is less than or equal to the number. |
+| `DATE_BEFORE` | date | Current time is before the date. |
+| `DATE_AFTER` | date | Current time is after the date. |
+| `SEMVER_EQ` | semver | Context value equals the semver. |
+| `SEMVER_GT` | semver | Context value is greater than the semver. |
+| `SEMVER_LT` | semver | Context value is less than the semver. |
+| `REGEX` | string | Context value matches the regular expression. |
+
+Set `inverted: true` on any constraint to negate the result. Set `caseInsensitive: true` to ignore case for string operators.
+
+### Multiple constraints
+
+A strategy can have multiple constraints. **All constraints must be satisfied** for the strategy to proceed (AND logic within a single strategy).
+
+```json
+{
+  "name": "flexibleRollout",
+  "parameters": { "rollout": "50", "stickiness": "userId", "groupId": "beta" },
+  "constraints": [
+    { "contextName": "environment", "operator": "IN", "values": ["production"] },
+    { "contextName": "appName", "operator": "STR_STARTS_WITH", "value": "web-" }
+  ]
+}
+```
+
+## Segments
+
+A **segment** is a reusable set of constraints that you can attach to multiple strategies. Instead of copy-pasting the same constraint list, define it once as a segment and reference it by ID.
+
+```json
+{
+  "name": "flexibleRollout",
+  "parameters": { "rollout": "100", "stickiness": "default", "groupId": "internal" },
+  "segments": [1, 2]
+}
+```
+
+See [Projects and segments](/concepts/projects-and-segments) for details on creating and managing segments.
+
+## How multiple strategies combine
+
+When a flag has multiple strategies, Unleash evaluates them in order. The flag is enabled if **at least one strategy** returns `true`:
+
+```
+flag enabled = strategy_1 OR strategy_2 OR strategy_3 ...
+```
+
+Within a single strategy, all constraints must pass (AND logic) before the strategy's own rule is evaluated.
+
+```
+strategy enabled = all_constraints_pass AND strategy_rule
+```
+
+<Warning>
+  If a strategy is marked as `disabled`, it is excluded from evaluation entirely and is not sent to SDKs. Disabled strategies have no effect on flag state.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Feature flags" href="/concepts/feature-flags">
+    Understand flag types, lifecycle, and best practices.
+  </Card>
+  <Card title="Projects and segments" href="/concepts/projects-and-segments">
+    Learn how to build reusable constraint sets with segments.
+  </Card>
+</CardGroup>
